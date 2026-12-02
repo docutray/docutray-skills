@@ -225,7 +225,7 @@ docutray identify document.pdf --types invoice,receipt --async
 
 ## 4. Split
 
-A file that holds **several documents** (a scanned bundle, an expense report with its receipts, a photo of three receipts) must be split before converting: `convert` and `identify` assume one document per file. Split returns one **segment** per document — page range, document type among your candidates (or the implicit `otro`), and in beta the **regions** where it sits on each page. It does not extract data.
+A file that holds **several documents** (a scanned bundle, an expense report with its receipts, a photo of three receipts) must be split before converting: `convert` and `identify` assume one document per file. Split returns one **segment** per document — page range, document type among your candidates (or the implicit `otro`), and in beta the **regions** where it sits on each page. It does not extract data. Requires **`@docutray/cli` 0.7.0+** (Node SDK `docutray` 0.3.0+, Python SDK `docutray` 0.4.0+ with the `docutray[split]` extra for cropping).
 
 ```bash
 # Segments only (1 to 20 candidates; never pass "otro")
@@ -233,9 +233,9 @@ docutray split bundle.pdf --types factura,boleta --json
 
 # Split, crop every non-"otro" segment locally and convert it with its type
 docutray split bundle.pdf -t factura,boleta --extract --json \
-  | jq '.segments[] | select(.conversion) | {index, code: .document_type.code, data: .conversion.data}'
+  | jq '.segments[] | select(.conversion.status == "SUCCESS") | {index, code: .document_type.code, data: .conversion.data}'
 
-# Save the crops (segment-<index>-<code>.pdf|png) without converting
+# Save the crops (segment-<index>-<code>.pdf|png, or the image's extension) without converting
 docutray split photo.jpg -t boleta --output-dir crops
 
 # Start now, read later
@@ -243,13 +243,15 @@ docutray split bundle.pdf -t factura --no-wait
 docutray split status <split_id>
 ```
 
-**Flags:** `-t/--types` (required), `--extract`, `--output-dir`, `--metadata`, `--timeout` (default 900 s), `--no-wait`, `--json`. A `FAILED` split exits 1. With `--extract`, a segment that fails gets an `error` (or, after a conversion timeout, its `conversion_id` to read with `docutray convert status`), the others go on, all segments are still printed with the `split_id`, and the exit code is 1.
+**Flags:** `-t/--types` (required), `--extract`, `--output-dir`, `--metadata` (flat values with a local file), `--timeout` (default 1800 s), `--no-wait`, `--json`. A `FAILED` split exits 1. With `--extract`, a segment that fails gets an `error` (or, after a conversion timeout, its `conversion_id` to read with `docutray convert status`), the others go on, all segments are still printed with the `split_id`, and the exit code is 1; a conversion can end `ERROR` (`.conversion.status`). `split status` exits 0 in any state: read `.status`.
+
+**A timeout does not cancel the split** (a 100-page split can take over 25 minutes). The error names the `split_id`: read it with `docutray split status <split_id>`. Never re-run `split` on the same file to retry — that starts and bills a second split.
 
 **Reading the result:** statuses end in `SUCCESS` or **`FAILED`** (not `ERROR`). `pages` are 1-based and inclusive and two consecutive segments **can share a page**. `confidence_level` is `high`/`medium`/`low` (review `low`). `regions` is `[{page, box: {x0,y0,x1,y1}}]` on a 0–1 scale, without margin, or `null`; `flags.multiple_documents_on_page` marks segments whose crops deserve a look. Skip `otro` segments: nothing to extract. Billing: the split counts the file's pages; each conversion of a crop counts its own pages.
 
-**Limits:** PDF ≤ 100 pages or a single-page image (multi-page TIFF → convert to PDF). `400` for `otro` in the list or > 20 codes; `403` names inaccessible codes; `422` for longer PDFs or password-protected ones.
+**Limits:** PDF ≤ 100 pages or a single-page image (multi-page TIFF → convert to PDF). A TIFF segment that covers only part of the image cannot be cropped by the CLI (that segment gets an `error`): convert the TIFF to PNG or PDF before splitting. `400` for `otro` in the list or > 20 distinct codes; `403` names inaccessible codes; `422` for longer PDFs or password-protected ones.
 
-With MCP, `split_document` + `get_split_status` return the same segments but do not crop: crop with the CLI or an SDK, then send each crop to `convert_document`.
+With MCP, `split_document` + `get_split_status` return the same segments but do not crop. If the CLI is available, use `docutray split --extract` instead (do not split twice); with only MCP, crop the returned segments with an SDK helper and send each crop to `convert_document`, or report the segments.
 
 > **Depth:** `references/platform/split.md` — cropping rules (2 % margin, 200 dpi), MCP, Node (`docutray/split`) and Python (`docutray[split]`) helpers, REST and webhooks, errors and limitations.
 
@@ -316,7 +318,7 @@ docutray steps status exec_abc123
 
 When no existing type fits, design a new document type. The high-level flow:
 
-1. **Check first.** Run `docutray types list --search <term>` and `docutray identify <file>` before creating anything.
+1. **Check first.** Run `docutray types list --search <term>` and `docutray identify <file> --types <candidates>` before creating anything.
 2. **Decide.** High-confidence existing match → use it. Partial match → ask the user (modify or create new). No match → create new.
 3. **Get and read an example first.** Always ask for an example document and read it with your own file/vision tool (Read/vision — most agents open PDFs and images directly) before generating a schema. Then **propose** the fields you detected and let the user adjust — don't make them enumerate fields blind. No sample? Warn the schema is tentative (validate against a real document later) and fall back to gathering fields by description; don't block.
 4. **Gather the rest progressively.** Don't dump every question at once: name/code → confirm detected fields → additional fields & tabular data → prompt hints → review → execute.
@@ -414,8 +416,10 @@ done
 ### Split a bundle, then extract every document
 
 ```bash
-docutray split bundle.pdf -t factura,boleta --extract --json > bundle.json
-# Segments that failed (crop, start or conversion); exit code was 1
+docutray split bundle.pdf -t factura,boleta --extract --json > bundle.json; status=$?
+# Empty or segment-less bundle.json: the command failed before the result (stderr has the error)
+jq -e '.segments' bundle.json > /dev/null || echo "split failed (exit $status)"
+# Exit code 1 with segments: some failed (crop, start or conversion)
 jq -r '.segments[] | select(.error or (.conversion and .conversion.status != "SUCCESS")) | .index' bundle.json
 ```
 
@@ -431,6 +435,7 @@ docutray convert invoice.pdf -t electronic-invoice
 
 | Symptom | Cause | Fix |
 |---|---|---|
+| `command split not found` / `Command split not found` | CLI older than 0.7.0 | Upgrade: `npm i -g @docutray/cli@latest`, then `docutray split --help` |
 | `Non-interactive mode requires --api-key flag or api-key argument` | Bare `docutray login` invoked without a TTY (agent / CI) | Use `docutray login --oauth` (preferred), `docutray login --api-key dt_live_...`, the positional form, or set `DOCUTRAY_API_KEY` |
 | OAuth login hangs / never returns | User hasn't authorized in browser yet, or callback can't reach `localhost:9876` | Wait up to 180s (default `--timeout`); pass `--timeout <seconds>` to shorten; verify port 9876 is free; use `--no-browser` and surface the URL to the user manually |
 | OAuth logged into the wrong organization | The user has several DocuTray orgs and chose another one on the consent screen, or the CLI is older than 0.5.0 (it picked one on its own) | Re-run `docutray login --oauth` and pick the organization on the consent screen; upgrade first with `npm i -g @docutray/cli@latest` if `docutray --version` is below 0.5.0. Headless fallback: create an API key in that org's dashboard and run `docutray login --api-key <key>` |
@@ -458,7 +463,7 @@ docutray convert invoice.pdf -t electronic-invoice
 
 | Detail | Value |
 |---|---|
-| CLI package | `@docutray/cli` (0.6.0+ for rules and conversion validation) |
+| CLI package | `@docutray/cli` (0.6.0+ for rules and conversion validation, 0.7.0+ for `split`) |
 | API key prefix | `dt_live_` |
 | Production base URL | `https://app.docutray.com` |
 | Staging base URL | `https://staging.docutray.com` |
@@ -466,7 +471,7 @@ docutray convert invoice.pdf -t electronic-invoice
 | Auth config file | `~/.config/docutray/config.json` |
 | HTTP auth header | `Authorization: Bearer <key>` |
 | Source argument | Local file path **or** public URL (`convert`, `identify`, `split`, `steps run`) |
-| Supported formats | JPEG, PNG, GIF, BMP, WebP, PDF |
+| Supported formats | JPEG, PNG, GIF, BMP, WebP, TIFF, PDF (split: PDF ≤ 100 pages or a single-page image) |
 | Max file size | 100 MB |
 | Convert response | `{ "data": { ...schema-driven keys... }, "validation": outcome \| null \| {"status":"error"} }` |
 | Pipeline statuses | `ENQUEUED` → `PROCESSING` → `SUCCESS` \| `ERROR` (split: `SUCCESS` \| `FAILED`) |

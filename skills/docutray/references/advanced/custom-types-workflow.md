@@ -284,33 +284,27 @@ docutray types get acme-purchase-order    # → anything other than "(none)"
 
 ### Signs
 
-- User mentions "invoice and packing slip in one PDF"
-- Different pages have clearly different layouts
+- User mentions "invoice and packing slip in one PDF", "a bundle", "a scan of several receipts"
+- Different pages have clearly different layouts, or one photo holds several documents
 - `docutray identify` returns low confidence (the file confuses two types)
 
-### Strategy 1 — separate types per document
+### Split first, then design types per document
+
+`convert` extracts **one document per file**: it does not separate the documents of a bundle. Split the file first (CLI 0.7.0+), then design or pick one type per kind of document, and convert each segment with its own type:
 
 ```bash
-# Invoice portion
-docutray types create \
-  --name "Shipping Bundle - Invoice" \
-  --code shipping-invoice \
-  --description "Invoice page of multi-doc shipping bundle" \
-  --schema invoice_schema.json \
-  --prompt-hints "This is pages 1–2 of a multi-document shipping bundle."
+# Which documents does the file hold, and where? (candidates: the types you expect)
+docutray split bundle.pdf --types shipping-invoice,shipping-packing-slip --json \
+  | jq '.segments[] | {index, code: .document_type.code, pages, confidence: .document_type.confidence_level}'
 
-# Packing slip portion
-docutray types create \
-  --name "Shipping Bundle - Packing Slip" \
-  --code shipping-packing-slip \
-  --description "Packing slip page of multi-doc shipping bundle" \
-  --schema packing_slip_schema.json \
-  --prompt-hints "This is the last page of a multi-document shipping bundle."
+# With the types in place, extract every document of the bundle
+docutray split bundle.pdf -t shipping-invoice,shipping-packing-slip --extract --json > bundle.json
 ```
 
-### Strategy 2 — same type repeated
-
-When one PDF contains multiple instances of the same document type (e.g. 10 invoices in one file), use a **single** type — DocuTray handles repeated extraction automatically. Add a `promptHints` like `"Each page is a separate invoice"` to make the pattern explicit.
+- **Several kinds of document** (invoice + packing slip): one type per kind, each with a schema for a single document. Write `promptHints` about that document alone, not about its position in the bundle (`"Pages 1–2 of the bundle"` stops being true once the segment is cropped).
+- **The same kind repeated** (10 invoices in one PDF): one type, and split returns one segment per invoice; each conversion extracts one invoice. A single conversion of the whole file does not repeat the extraction per document.
+- Pages that match none of your types come back as `otro` segments and are skipped: a cover sheet does not need a type.
+- While a candidate type does not exist yet, split with the closest existing codes (or the new one once created) and review the segments; see `references/platform/split.md` for the result, limits and cropping rules.
 
 ## Example agent–user dialog
 

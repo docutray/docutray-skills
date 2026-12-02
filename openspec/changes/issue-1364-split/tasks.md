@@ -6,4 +6,5 @@
 
 ## 2. Release
 
-- [ ] 2.1 After the CLI and SDK releases with split: state their minimum versions in Section 4 and the reference, and bump `plugin.json`, `metadata.version` and `CHANGELOG.md` together.
+- [x] 2.1 State the minimum versions with split in Section 4 and the reference (CLI 0.7.0, Node SDK 0.3.0, Python SDK 0.4.0 — confirm against the published releases).
+- [ ] 2.2 After those releases: bump `plugin.json`, `metadata.version` and `CHANGELOG.md` together.

@@ -9,6 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Split a file with several documents into typed segments, and extract each one ([docutray#1364](https://github.com/docutray/docutray/issues/1364)): new section in `SKILL.md` and `references/platform/split.md`. Covers the CLI (`docutray split --types`, `--extract`, `--output-dir`, `split status`), the MCP tools `split_document` / `get_split_status` (which do not crop), the Node (`client.split`, `docutray/split`) and Python (`client.split`, `docutray[split]`) helpers, REST and `SPLIT_*` webhooks, the cropping rules (2 % margin, 200 dpi), how to read segments that share a page and the beta regions, errors and limitations.
+- Split guidance from review: minimum versions (CLI 0.7.0, Node SDK 0.3.0, Python SDK 0.4.0) and a `command split not found` troubleshooting row; a timeout never cancels a split (resume with `split status` / `wait(split_id)`, never split again); the MCP recipe does not split twice (CLI `--extract` when available, SDK helpers on the MCP segments otherwise); runnable SDK examples that keep metadata and wait for each conversion; TIFF segments that cannot be cropped; flat metadata with file uploads and MCP; raw base64 needs `image_content_type`.
+- `references/advanced/custom-types-workflow.md`: "Multi-document files" now splits first instead of claiming a conversion repeats the extraction per document.
+
+### Fixed
+
+- Section 7 step 1 shows `docutray identify` with `--types`, which the API requires.
 
 ## [1.4.0] - 2026-10-29
 
