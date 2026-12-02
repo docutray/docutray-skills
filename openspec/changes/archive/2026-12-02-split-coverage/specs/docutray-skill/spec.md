@@ -94,7 +94,7 @@ Every `docutray` command, subcommand, flag, and argument shown in `skills/docutr
 
 #### Scenario: Documented CLI floor is consistent
 - **WHEN** the Technical Reference table in `SKILL.md` and the "verified against" lines in `references/` files that document `types` behavior are read
-- **THEN** they SHALL name `@docutray/cli/0.6.0` and SHALL NOT claim verification against a version older than the behavior they describe
+- **THEN** they SHALL name `@docutray/cli/0.6.0`, and `@docutray/cli/0.7.0` for `split`, and SHALL NOT claim verification against a version older than the behavior they describe
 
 ### Requirement: Convert response shape is schema-driven
 Documentation of the `docutray convert` response SHALL describe the body as `{ "data": { ...keys defined by the active document-type schema... } }` and SHALL NOT include a fabricated `"success"` boolean wrapper or a `"document_type"` / `"fields"` envelope around the extracted data.

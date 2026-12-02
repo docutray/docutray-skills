@@ -28,14 +28,14 @@ The `skills/docutray/SKILL.md` file SHALL have valid YAML frontmatter with `name
 - **THEN** it SHALL mention installation/authentication, document conversion, document type identification, schema/types management, and custom document type creation
 
 ### Requirement: SKILL.md sections cover full workflow
-The `skills/docutray/SKILL.md` SHALL contain top-level sections that cover, in order: when to use the skill, setup, convert, identify, types (read-only listing/inspection), steps, custom types, troubleshooting, and a technical reference summary.
+The `skills/docutray/SKILL.md` SHALL contain top-level sections that cover, in order: when to use the skill, setup, convert, identify, split, types (read-only listing/inspection), steps, custom types, common patterns, troubleshooting, and a technical reference summary.
 
 #### Scenario: Required section headings present
 - **WHEN** H2 headings of `skills/docutray/SKILL.md` are listed
-- **THEN** they SHALL include sections for setup, convert, identify, types, steps, custom types, and troubleshooting
+- **THEN** they SHALL include sections for setup, convert, identify, split, types, steps, custom types, and troubleshooting
 
 #### Scenario: CLI is the canonical example
-- **WHEN** an operation (convert, identify, types, steps) is shown in `skills/docutray/SKILL.md`
+- **WHEN** an operation (convert, identify, split, types, steps) is shown in `skills/docutray/SKILL.md`
 - **THEN** the primary code example SHALL be a `docutray` CLI invocation; SDK and REST equivalents SHALL be deferred to the relevant `references/` file
 
 ### Requirement: SKILL.md line cap
@@ -48,7 +48,7 @@ The `skills/docutray/SKILL.md` file SHALL contain at most 500 lines.
 ### Requirement: References tree organized by domain
 The `skills/docutray/references/` directory SHALL contain three subdirectories — `setup/`, `platform/`, `advanced/` — populated as follows:
 - `setup/` SHALL contain `cli.md`, `python.md`, `node.md`, `rest.md`, `troubleshooting.md`.
-- `platform/` SHALL contain `convert.md`, `identify.md`, `types.md`, `steps.md`.
+- `platform/` SHALL contain `convert.md`, `identify.md`, `split.md`, `types.md`, `steps.md`.
 - `advanced/` SHALL contain `custom-types-workflow.md`, `schema-design.md`, `conversion-spec.md`.
 
 #### Scenario: Setup references present
@@ -57,7 +57,7 @@ The `skills/docutray/references/` directory SHALL contain three subdirectories �
 
 #### Scenario: Platform references present
 - **WHEN** `skills/docutray/references/platform/` is listed
-- **THEN** it SHALL contain `convert.md`, `identify.md`, `types.md`, and `steps.md`
+- **THEN** it SHALL contain `convert.md`, `identify.md`, `split.md`, `types.md`, and `steps.md`
 
 #### Scenario: Advanced references present
 - **WHEN** `skills/docutray/references/advanced/` is listed
@@ -67,11 +67,11 @@ The `skills/docutray/references/` directory SHALL contain three subdirectories �
 The root SKILL.md SHALL link to the matching `references/` file from each top-level section, so depth content is loaded on demand rather than embedded.
 
 #### Scenario: Each operation links out
-- **WHEN** the convert / identify / types / steps / custom-types / setup-per-language sections of `skills/docutray/SKILL.md` are read
+- **WHEN** the convert / identify / split / types / steps / custom-types / setup-per-language sections of `skills/docutray/SKILL.md` are read
 - **THEN** each SHALL contain at least one cross-reference to its corresponding file under `references/`
 
 ### Requirement: Documented commands match the live CLI
-Every `docutray` command, subcommand, flag, and argument shown in `skills/docutray/SKILL.md` and any file under `skills/docutray/references/` SHALL match the help output of `docutray <command> --help` for `@docutray/cli/0.6.0` or later.
+Every `docutray` command, subcommand, flag, and argument shown in `skills/docutray/SKILL.md` and any file under `skills/docutray/references/` SHALL match the help output of `docutray <command> --help` for `@docutray/cli/0.6.0` or later; the `split` and `split status` commands SHALL match `@docutray/cli/0.7.0` or later, the first release that has them, and the skill SHALL name that minimum.
 
 #### Scenario: Convert flags are real
 - **WHEN** the convert section in `SKILL.md` or `references/platform/convert.md` is read
@@ -111,7 +111,7 @@ Every `docutray` command, subcommand, flag, and argument shown in `skills/docutr
 
 #### Scenario: Documented CLI floor is consistent
 - **WHEN** the Technical Reference table in `SKILL.md` and the "verified against" lines in `references/` files that document `types` behavior are read
-- **THEN** they SHALL name `@docutray/cli/0.6.0` and SHALL NOT claim verification against a version older than the behavior they describe
+- **THEN** they SHALL name `@docutray/cli/0.6.0`, and `@docutray/cli/0.7.0` for `split`, and SHALL NOT claim verification against a version older than the behavior they describe
 
 ### Requirement: Convert response shape is schema-driven
 Documentation of the `docutray convert` response SHALL describe the body as `{ "data": { ...keys defined by the active document-type schema... } }` and SHALL NOT include a fabricated `"success"` boolean wrapper or a `"document_type"` / `"fields"` envelope around the extracted data.
@@ -127,7 +127,7 @@ Documentation of the `docutray types get` and `docutray types export` response S
 - **THEN** the surrounding text SHALL note that the keys inside `data` come from the active document type's schema and that example values are illustrative
 
 #### Scenario: Conversion spec listed in the get/export response
-- **WHEN** the `types get` / `types export` response shape is documented in `SKILL.md` §4 or `references/platform/types.md`
+- **WHEN** the `types get` / `types export` response shape is documented in `SKILL.md` §5 or `references/platform/types.md`
 - **THEN** `conversionSpec` SHALL appear among the documented fields, and the documentation SHALL state that it is returned verbatim (or `null`) and is not present on `types list` items
 
 #### Scenario: Export spec summary line documented
@@ -140,7 +140,7 @@ Documentation of the `docutray types get` and `docutray types export` response S
 
 ### Requirement: Custom-type design reads an example document first
 
-When guiding a user to create a custom document type, the skill SHALL instruct the agent to request an example document and read it before generating a JSON Schema. The guidance in `skills/docutray/SKILL.md` (§6 Custom Types) and `skills/docutray/references/advanced/custom-types-workflow.md` SHALL be consistent on this behavior.
+When guiding a user to create a custom document type, the skill SHALL instruct the agent to request an example document and read it before generating a JSON Schema. The guidance in `skills/docutray/SKILL.md` (§7 Custom Types) and `skills/docutray/references/advanced/custom-types-workflow.md` SHALL be consistent on this behavior.
 
 The instruction SHALL be phrased generically — "read the document with your file/vision tool" — so it applies across coding agents (Claude Code, Cursor, Codex) without prescribing a specific tool name or relying on `docutray convert`/`identify` as the reader.
 
@@ -312,7 +312,7 @@ The skill SHALL state that the API namespaces org-owned document types: the valu
 Wherever the skill documents `docutray login --oauth` for users with several organizations, it SHALL say that the organization is chosen on the DocuTray consent screen (CLI ≥ 0.5.0), and SHALL NOT present creating a dashboard API key as the way to pick an organization, only as a fallback for headless setups.
 
 #### Scenario: Wrong-organization troubleshooting row
-- **WHEN** `SKILL.md` §8 or `references/setup/troubleshooting.md` lists the symptom of an OAuth login into the wrong organization
+- **WHEN** `SKILL.md` §9 or `references/setup/troubleshooting.md` lists the symptom of an OAuth login into the wrong organization
 - **THEN** the fix SHALL be to re-run `docutray login --oauth` and pick the organization on the consent screen, upgrading the CLI first if it is older than 0.5.0
 
 #### Scenario: Observed login output matches 0.5.0
@@ -340,3 +340,18 @@ The skill SHALL distinguish conversion success from data validity and describe c
 #### Scenario: Invalid data
 - **WHEN** conversion succeeds with validation.valid false
 - **THEN** the skill explains that conversion remains successful and recommends an explicit validity gate when needed
+
+### Requirement: Split coverage
+The skill SHALL explain how to split a file that holds several documents into typed segments and how to extract each segment, through the CLI (`docutray split`, `--extract`, `--output-dir`, `split status`), the MCP tools (`split_document`, `get_split_status`), and the Node and Python SDKs, with the details in `references/platform/split.md`.
+
+#### Scenario: Agent receives a multi-document file
+- **WHEN** an agent must extract data from a file that holds several documents
+- **THEN** the skill SHALL direct it to split the file first, skip `otro` segments, and convert each segment's crop with the segment's document type
+
+#### Scenario: Candidate list
+- **WHEN** an agent builds the candidate list for a split
+- **THEN** the skill SHALL state that it takes 1 to 20 codes and must not include `otro`
+
+#### Scenario: MCP without cropping
+- **WHEN** only the MCP tools are available
+- **THEN** the skill SHALL state that they return segments but do not crop, and how to crop outside MCP

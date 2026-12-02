@@ -14,7 +14,7 @@ description: >-
   task involves docutray, document conversion, document-type identification,
   splitting a bundle or multi-document file, or extraction schemas.
 metadata:
-  version: "1.4.0"
+  version: "1.5.0"
 ---
 
 # DocuTray
