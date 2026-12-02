@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Split a file with several documents into typed segments, and extract each one ([docutray#1364](https://github.com/docutray/docutray/issues/1364)): new section in `SKILL.md` and `references/platform/split.md`. Covers the CLI (`docutray split --types`, `--extract`, `--output-dir`, `split status`), the MCP tools `split_document` / `get_split_status` (which do not crop), the Node (`client.split`, `docutray/split`) and Python (`client.split`, `docutray[split]`) helpers, REST and `SPLIT_*` webhooks, the cropping rules (2 % margin, 200 dpi), how to read segments that share a page and the beta regions, errors and limitations.
+
 ## [1.4.0] - 2026-10-29
 
 ### Added

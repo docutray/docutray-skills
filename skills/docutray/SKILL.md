@@ -5,13 +5,14 @@ description: >-
   plugin), use them first; otherwise use docutray-cli (or the Python/Node SDKs
   / REST API) to convert documents to
   structured data, identify document types, manage extraction schemas (types),
-  run processing steps, write/test/save DSL validation rules, and create custom document types. Covers install,
+  split a file with several documents into typed segments and extract each
+  one, run processing steps, write/test/save DSL validation rules, and create custom document types. Covers install,
   authentication (recommended for agents: `docutray login --oauth`, which
   drives an OAuth browser flow without exposing the API key to the
   conversation; alternatives: DOCUTRAY_API_KEY env var, --api-key flag,
   --base-url for staging), and troubleshooting. Use this skill whenever a
   task involves docutray, document conversion, document-type identification,
-  or extraction schemas.
+  splitting a bundle or multi-document file, or extraction schemas.
 metadata:
   version: "1.4.0"
 ---
@@ -22,7 +23,7 @@ DocuTray is an AI-powered document processing platform. The CLI (`@docutray/cli`
 
 ## When to use this skill
 
-Use it for any task that touches DocuTray: setting up auth, converting documents, identifying document types, listing or inspecting types, running processing steps, writing/testing/saving DSL validation rules, or designing custom document types and schemas.
+Use it for any task that touches DocuTray: setting up auth, converting documents, identifying document types, splitting a file that holds several documents, listing or inspecting types, running processing steps, writing/testing/saving DSL validation rules, or designing custom document types and schemas.
 
 The CLI is the canonical interface in this skill. Python, Node, and REST equivalents live in `references/`.
 
@@ -37,6 +38,7 @@ If your tool list includes any DocuTray MCP server (the DocuTray plugin, the cla
 | `docutray convert <file> -t <type>` | `convert_document` (file URL or base64; waits briefly) |
 | `docutray convert status <id>` / `convert … --async` polling | `get_conversion_status` with the `conversion_id` |
 | `docutray identify <file> --types a,b` | `identify_document`, then `get_identification_status` |
+| `docutray split <file> --types a,b` | `split_document`, then `get_split_status` (no cropping: see Section 4) |
 | `docutray types list [--search …]` | `list_document_types` |
 | `docutray types get <code>` | `get_document_type` |
 | `docutray types rules get <code>` | `get_document_type` (`dslRules`) |
@@ -221,9 +223,39 @@ docutray identify document.pdf --types invoice,receipt --async
 
 > **Depth:** `references/platform/identify.md`.
 
-## 4. Types
+## 4. Split
 
-Read-only operations. To create or update types, see Section 6 (Custom Types).
+A file that holds **several documents** (a scanned bundle, an expense report with its receipts, a photo of three receipts) must be split before converting: `convert` and `identify` assume one document per file. Split returns one **segment** per document — page range, document type among your candidates (or the implicit `otro`), and in beta the **regions** where it sits on each page. It does not extract data.
+
+```bash
+# Segments only (1 to 20 candidates; never pass "otro")
+docutray split bundle.pdf --types factura,boleta --json
+
+# Split, crop every non-"otro" segment locally and convert it with its type
+docutray split bundle.pdf -t factura,boleta --extract --json \
+  | jq '.segments[] | select(.conversion) | {index, code: .document_type.code, data: .conversion.data}'
+
+# Save the crops (segment-<index>-<code>.pdf|png) without converting
+docutray split photo.jpg -t boleta --output-dir crops
+
+# Start now, read later
+docutray split bundle.pdf -t factura --no-wait
+docutray split status <split_id>
+```
+
+**Flags:** `-t/--types` (required), `--extract`, `--output-dir`, `--metadata`, `--timeout` (default 300 s), `--no-wait`, `--json`. A `FAILED` split exits 1; with `--extract`, exit 1 also when a conversion fails (all segments are still printed).
+
+**Reading the result:** statuses end in `SUCCESS` or **`FAILED`** (not `ERROR`). `pages` are 1-based and inclusive and two consecutive segments **can share a page**. `confidence_level` is `high`/`medium`/`low` (review `low`). `regions` is `[{page, box: {x0,y0,x1,y1}}]` on a 0–1 scale, without margin, or `null`; `flags.multiple_documents_on_page` marks segments whose crops deserve a look. Skip `otro` segments: nothing to extract. Billing: the split counts the file's pages; each conversion of a crop counts its own pages.
+
+**Limits:** PDF ≤ 100 pages or a single-page image (multi-page TIFF → convert to PDF). `400` for `otro` in the list or > 20 codes; `403` names inaccessible codes; `422` for longer PDFs or password-protected ones.
+
+With MCP, `split_document` + `get_split_status` return the same segments but do not crop: crop with the CLI or an SDK, then send each crop to `convert_document`.
+
+> **Depth:** `references/platform/split.md` — cropping rules (2 % margin, 200 dpi), MCP, Node (`docutray/split`) and Python (`docutray[split]`) helpers, REST and webhooks, errors and limitations.
+
+## 5. Types
+
+Read-only operations. To create or update types, see Section 7 (Custom Types).
 
 ```bash
 # List (paginated, search by name)
@@ -253,7 +285,7 @@ docutray types export factura --force -o factura.json
 
 > **Depth:** `references/platform/types.md` — full response shapes, SDK/REST equivalents.
 
-## 5. Steps
+## 6. Steps
 
 Execute and monitor processing pipelines configured in the DocuTray dashboard.
 
@@ -280,7 +312,7 @@ docutray steps status exec_abc123
 
 > **Depth:** `references/platform/steps.md` — pipeline configuration, polling patterns, error recovery.
 
-## 6. Custom Types (advanced)
+## 7. Custom Types (advanced)
 
 When no existing type fits, design a new document type. The high-level flow:
 
@@ -360,7 +392,7 @@ With MCP, use `get_document_type`, then `validate_document_data` with the propos
 
 **Out of scope for this skill:** pipeline creation (`steps` design).
 
-## 7. Common Patterns
+## 8. Common Patterns
 
 ### Identify, then convert
 
@@ -379,6 +411,13 @@ for f in documents/*.pdf; do
 done
 ```
 
+### Split a bundle, then extract every document
+
+```bash
+docutray split bundle.pdf -t factura,boleta --extract --json > bundle.json
+jq -r '.segments[] | select(.conversion.status == "ERROR") | .index' bundle.json   # failed conversions
+```
+
 ### Inspect before converting
 
 ```bash
@@ -387,7 +426,7 @@ docutray types get electronic-invoice
 docutray convert invoice.pdf -t electronic-invoice
 ```
 
-## 8. Troubleshooting
+## 9. Troubleshooting
 
 | Symptom | Cause | Fix |
 |---|---|---|
@@ -405,7 +444,9 @@ docutray convert invoice.pdf -t electronic-invoice
 | `PROCESSING` stuck on a step | Pipeline failure | `docutray steps status <id>` for details |
 | `{"error":"Validation error","status":400}` from `docutray identify` | Bare `docutray identify <file>` requires `--types`. The CLI `--help` shows it as optional but the API rejects requests without it | Pass `--types <comma-separated codes>` with plausible candidates (e.g. `--types invoice,receipt`) |
 | `403 You do not have permission to use the following document types: …` from `identify` | Some codes returned by `types list` aren't usable by your org | Drop the offending codes from the `--types` list; try a smaller candidate set |
-| Low identify confidence | No matching type among the candidates passed | Widen the `--types` list, or design a custom type (Section 6) |
+| `400` from `split` mentioning `otro` | `otro` is always an implicit candidate | Remove `otro` from `--types` |
+| `422` from `split` | PDF over 100 pages, multi-page TIFF, or password-protected PDF | Split the PDF into ≤ 100-page parts; convert TIFFs to PDF; remove the user password |
+| Low identify confidence | No matching type among the candidates passed | Widen the `--types` list, or design a custom type (Section 7) |
 | `command types:view not found` / `types:delete not found` | Subcommand doesn't exist | Use `types get` / there is no delete subcommand |
 | Export spec doesn't appear after `types create`/`update --conversion-spec` (`types get` shows `(none)`) | API deployment predates `conversionSpec` support — the field is accepted and silently discarded, and the CLI can't detect it | Verify with `docutray types get <code>` after every write; if it stays `(none)`, the deployment needs updating |
 | `--conversion-spec` and `--no-conversion-spec` rejected together | The two flags are mutually exclusive | Pass one: `--conversion-spec <file\|json>` to set, `--no-conversion-spec` to clear |
@@ -423,10 +464,10 @@ docutray convert invoice.pdf -t electronic-invoice
 | Auth env var | `DOCUTRAY_API_KEY` |
 | Auth config file | `~/.config/docutray/config.json` |
 | HTTP auth header | `Authorization: Bearer <key>` |
-| Source argument | Local file path **or** public URL (`convert`, `identify`, `steps run`) |
+| Source argument | Local file path **or** public URL (`convert`, `identify`, `split`, `steps run`) |
 | Supported formats | JPEG, PNG, GIF, BMP, WebP, PDF |
 | Max file size | 100 MB |
 | Convert response | `{ "data": { ...schema-driven keys... }, "validation": outcome \| null \| {"status":"error"} }` |
-| Pipeline statuses | `ENQUEUED` → `PROCESSING` → `SUCCESS` \| `ERROR` |
+| Pipeline statuses | `ENQUEUED` → `PROCESSING` → `SUCCESS` \| `ERROR` (split: `SUCCESS` \| `FAILED`) |
 | Python min version | 3.10+ |
 | Node min version | 20+ |

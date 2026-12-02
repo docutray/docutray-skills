@@ -11,7 +11,7 @@ Agent skills repository for [DocuTray CLI](https://docs.docutray.com/docs/cli) �
 - `skills/docutray/` — The single distributable skill.
   - `SKILL.md` — root skill file (YAML frontmatter + Markdown), CLI as canonical example, ≤ 500 lines.
   - `references/setup/{cli,python,node,rest,troubleshooting}.md` — install/auth depth per integration path.
-  - `references/platform/{convert,identify,types,steps}.md` — depth for the four core operations.
+  - `references/platform/{convert,identify,split,types,steps}.md` — depth for the core operations.
   - `references/advanced/{custom-types-workflow,schema-design,conversion-spec}.md` — custom document types, JSON Schema design, and the export mapping (`conversionSpec`).
 - `.claude-plugin/` — Claude Code plugin: `plugin.json` (metadata, `version`, and the remote MCP server inline under `mcpServers`) and `marketplace.json`. There is no root `.mcp.json`: it would also configure this repository for its contributors.
 - `scripts/check-versions.sh` — checks that `plugin.json`, the skill's `metadata.version` and the latest `CHANGELOG.md` release match (run by `.github/workflows/check-versions.yml`).
