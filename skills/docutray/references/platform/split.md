@@ -14,7 +14,7 @@ Written against the API contract (`POST /api/split-async`, `GET /api/split-async
 |---|---|
 | File | PDF up to **100 pages**, or a single-page image: JPEG, PNG, GIF, BMP, WebP or **single-page TIFF**. A multi-page TIFF or a longer PDF → `422`: split the file or convert it to PDF first. Password-protected (user password) or unreadable PDFs → `422`; a PDF with only an owner password is accepted. Raw base64 needs `image_content_type` (a `data:` URI carries it). |
 | Candidates | **1 to 20** distinct document type codes your organization can use. **Never include `otro`** (→ `400`): it is always a candidate and marks cover sheets, separators, blank pages and documents of unlisted types. Codes you cannot use → `403` naming them. |
-| Metadata | Optional JSON object, up to 64 KB serialized, returned as-is in the status and the `SPLIT_*` webhooks. The key `_split` is reserved (→ `400`). With a file upload (multipart, the CLI with a local file) and with MCP, values must be strings, numbers, booleans or null; nested values only through JSON with `image_url` / `image_base64`. |
+| Metadata | Optional JSON object, up to 64 KB serialized, returned as-is in the status and the `SPLIT_*` webhooks. The key `_split` is reserved (→ `400`). With a file upload (multipart: the CLI with a local file, or with a URL plus `--extract`/`--output-dir`) and with MCP, values must be strings, numbers, booleans or null; nested values only through JSON with `image_url` / `image_base64`. |
 | Billing | A successful split counts the **file's pages** against the monthly quota (like an identification); a failed one is free. The quota is checked up front with the real page count (→ `402`). Converting the segments afterwards is billed separately, by the pages of each crop. |
 
 Pick candidates like for identify: only the types you expect. Fewer candidates mean fewer chances to confuse two similar types.
@@ -31,14 +31,14 @@ docutray split status SPLIT-ID
 | `-t`, `--types` | Required. Candidate codes, comma separated, 1 to 20, without `otro`. |
 | `--extract` | After the split, crop every segment that is not `otro` **on this machine** and convert it with its document type (up to 4 at a time). Each segment of the output gains `crop` (`filename`, `method`, `contentType`) and `conversion` (`conversion_id`, `status`: `SUCCESS` or `ERROR`, `data`, `validation`, `error`). A segment that fails gets an `error` (crop, start of the conversion such as a `402` quota, or a TIFF that cannot be cropped) or, after a conversion timeout, a `conversion` with its `conversion_id`, last `status` and an `error` pointing to `docutray convert status <id>`; the other segments go on. The output always keeps `split_id` and every segment, and the exit code is 1 if any segment failed. |
 | `--output-dir <dir>` | Save the crop of every segment that is not `otro` as `segment-<index>-<code>` with the crop's extension (`.pdf`, `.png`, or the original image's when the whole image is the segment). Combine with `--extract` or use alone (no conversions, no extra cost). Created and checked before the split starts. |
-| `--metadata <json>` | JSON object attached to the split and, with `--extract`, to each conversion (plus `split_id` and `segment_index`). Flat values with a local file. |
+| `--metadata <json>` | JSON object attached to the split and, with `--extract`, to each conversion (plus `split_id` and `segment_index`). Flat values with a local file, or with a URL plus `--extract`/`--output-dir` (the URL is downloaded and uploaded as a file); the CLI checks it before the split. |
 | `--timeout <s>` | Polling timeout in seconds (default **1800**), for the split and for each conversion of `--extract`. A timeout does not cancel the split: the error names the `split_id`; read it with `docutray split status <id>`. |
 | `--no-wait` | Return `{split_id, status, status_url}` right away. Not combinable with `--extract` / `--output-dir`. |
 | `--json` | Force JSON (default when piped). In a TTY: a table `INDEX TYPE PAGES CONFIDENCE REGIONS SHARED RESULT`. |
 
 Status updates go to **stderr** (`{"splitId":"…","status":"PROCESSING"}` when piped); stdout carries only the result. A `FAILED` split, or any error after the split starts, exits 1 with an error that names the `split_id`. `docutray split status <id>` exits 0 whatever the split's status: read `.status` (`ENQUEUED`, `PROCESSING`, `SUCCESS`, `FAILED`).
 
-With `--extract` or `--output-dir`, a URL source is downloaded first and split as a file, so the crops come from the same bytes; a URL that cannot be downloaded fails before anything is billed.
+With `--extract` or `--output-dir`, a URL source is downloaded first and split as a file, so the crops come from the same bytes; its type comes from the response's `Content-Type`, or from the bytes when that header is generic (URLs without an extension work). A URL that cannot be downloaded, or whose type cannot be told, fails before anything is billed.
 
 ```bash
 # Segments only

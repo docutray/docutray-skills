@@ -243,7 +243,7 @@ docutray split bundle.pdf -t factura --no-wait
 docutray split status <split_id>
 ```
 
-**Flags:** `-t/--types` (required), `--extract`, `--output-dir`, `--metadata` (flat values with a local file), `--timeout` (default 1800 s), `--no-wait`, `--json`. A `FAILED` split exits 1. With `--extract`, a segment that fails gets an `error` (or, after a conversion timeout, its `conversion_id` to read with `docutray convert status`), the others go on, all segments are still printed with the `split_id`, and the exit code is 1; a conversion can end `ERROR` (`.conversion.status`). `split status` exits 0 in any state: read `.status`.
+**Flags:** `-t/--types` (required), `--extract`, `--output-dir`, `--metadata` (flat values with a local file, or a URL with `--extract`/`--output-dir`), `--timeout` (default 1800 s), `--no-wait`, `--json`. A `FAILED` split exits 1. With `--extract`, a segment that fails gets an `error` (or, after a conversion timeout, its `conversion_id` to read with `docutray convert status`), the others go on, all segments are still printed with the `split_id`, and the exit code is 1; a conversion can end `ERROR` (`.conversion.status`). `split status` exits 0 in any state: read `.status`.
 
 **A timeout does not cancel the split** (a 100-page split can take over 25 minutes). The error names the `split_id`: read it with `docutray split status <split_id>`. Never re-run `split` on the same file to retry — that starts and bills a second split.
 
