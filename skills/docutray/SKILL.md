@@ -243,7 +243,7 @@ docutray split bundle.pdf -t factura --no-wait
 docutray split status <split_id>
 ```
 
-**Flags:** `-t/--types` (required), `--extract`, `--output-dir`, `--metadata`, `--timeout` (default 300 s), `--no-wait`, `--json`. A `FAILED` split exits 1; with `--extract`, exit 1 also when a conversion fails (all segments are still printed).
+**Flags:** `-t/--types` (required), `--extract`, `--output-dir`, `--metadata`, `--timeout` (default 900 s), `--no-wait`, `--json`. A `FAILED` split exits 1. With `--extract`, a segment that fails gets an `error` (or, after a conversion timeout, its `conversion_id` to read with `docutray convert status`), the others go on, all segments are still printed with the `split_id`, and the exit code is 1.
 
 **Reading the result:** statuses end in `SUCCESS` or **`FAILED`** (not `ERROR`). `pages` are 1-based and inclusive and two consecutive segments **can share a page**. `confidence_level` is `high`/`medium`/`low` (review `low`). `regions` is `[{page, box: {x0,y0,x1,y1}}]` on a 0–1 scale, without margin, or `null`; `flags.multiple_documents_on_page` marks segments whose crops deserve a look. Skip `otro` segments: nothing to extract. Billing: the split counts the file's pages; each conversion of a crop counts its own pages.
 
@@ -415,7 +415,8 @@ done
 
 ```bash
 docutray split bundle.pdf -t factura,boleta --extract --json > bundle.json
-jq -r '.segments[] | select(.conversion.status == "ERROR") | .index' bundle.json   # failed conversions
+# Segments that failed (crop, start or conversion); exit code was 1
+jq -r '.segments[] | select(.error or (.conversion and .conversion.status != "SUCCESS")) | .index' bundle.json
 ```
 
 ### Inspect before converting

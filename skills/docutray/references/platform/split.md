@@ -27,10 +27,10 @@ docutray split status SPLIT-ID
 | Flag | Description |
 |---|---|
 | `-t`, `--types` | Required. Candidate codes, comma separated, 1 to 20, without `otro`. |
-| `--extract` | After the split, crop every segment that is not `otro` **on this machine** and convert it with its document type. Each segment of the output gains `crop` (`filename`, `method`, `contentType`) and `conversion` (`conversion_id`, `status`, `data`, `validation`, `error`). Exit code 1 if a conversion does not end `SUCCESS` (the output still lists every segment). |
+| `--extract` | After the split, crop every segment that is not `otro` **on this machine** and convert it with its document type. Each segment of the output gains `crop` (`filename`, `method`, `contentType`) and `conversion` (`conversion_id`, `status`, `data`, `validation`, `error`). A segment that fails gets an `error` (crop, or start of the conversion: e.g. `402` quota) or, after a conversion timeout, a `conversion` with its `conversion_id`, last `status` and an `error` pointing to `docutray convert status <id>`; the other segments go on. The output always keeps `split_id` and every segment (`extract_error` if a URL source cannot be downloaded), and the exit code is 1 if any segment failed. |
 | `--output-dir <dir>` | Save the crop of every segment that is not `otro` as `segment-<index>-<code>.pdf` or `.png`. Combine with `--extract` or use alone (no conversions, no extra cost). |
 | `--metadata <json>` | JSON object attached to the split. |
-| `--timeout <s>` | Polling timeout in seconds (default 300), for the split and for each conversion of `--extract`. On timeout the split keeps running: `docutray split status <id>`. |
+| `--timeout <s>` | Polling timeout in seconds (default **900**: a 100-page split runs its calls one after another), for the split and for each conversion of `--extract`. On timeout the split keeps running: `docutray split status <id>`. |
 | `--no-wait` | Return `{split_id, status, status_url}` right away. Not combinable with `--extract` / `--output-dir`. |
 | `--json` | Force JSON (default when piped). In a TTY: a table `INDEX TYPE PAGES CONFIDENCE REGIONS SHARED RESULT`. |
 
@@ -119,7 +119,7 @@ for (const segment of result.segments ?? []) {
 }
 ```
 
-`client.split.getStatus(id)` / `client.split.wait(id)` for a split started elsewhere. `wait()` resolves on `FAILED` too (check `status`). Without the optional packages `docutray/split` still imports and `cropSegment` rejects with `npm install pdf-lib pdfjs-dist@^5.4`. In Node a TIFF with partial regions comes back whole with `crop.warning`.
+`client.split.getStatus(id)` / `client.split.wait(id)` for a split started elsewhere. `wait()` resolves on `FAILED` too (check `status`; `error` can be `null`) and waits up to 15 minutes by default (`SPLIT_POLL_TIMEOUT`). Without the optional packages `docutray/split` still imports and `cropSegment` rejects with `npm install pdf-lib pdfjs-dist@^5.4`. In Node a TIFF with partial regions comes back whole with `crop.warning`.
 
 **Python** (`pip install "docutray[split]"` for cropping):
 
@@ -137,7 +137,7 @@ for segment in result.segments or []:
                              document_type_code=segment.document_type.code)
 ```
 
-`AsyncClient`: `await client.split.create(...)`, `await split.wait_async()`. Without the extra, `crop_segment` raises `ImportError` naming `pip install "docutray[split]"`.
+`wait()` waits up to 900 s by default (`timeout=`). `AsyncClient`: `await client.split.create(...)`, `await split.wait_async()`. Without the extra, `crop_segment` raises `ImportError` naming `pip install "docutray[split]"`.
 
 **REST**: `POST /api/split-async` (multipart `image` + `document_type_code_options` as a JSON string, or JSON with `image_url` / `image_base64`), then poll `GET /api/split-async/status/{split_id}` every 2–3 s. Webhooks `SPLIT_STARTED`, `SPLIT_COMPLETED` (with `segments`), `SPLIT_FAILED` (with `error`) are configured per organization.
 
