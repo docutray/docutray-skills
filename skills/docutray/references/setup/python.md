@@ -170,7 +170,7 @@ doc_type = client.document_types.get(doc_type_id)
 print(doc_type.jsonSchema)
 ```
 
-`document_types` also exposes `create(...)`, `update(...)`, and `validate(...)`. There is **no** `export()` method — use the CLI's `docutray types export` for that.
+`document_types` also exposes `create(...)`, `update(...)`, and `validate(type_id, data, *, dsl_rules=..., reference_date=...)` (`reference_date` needs 0.5.0+, see [Validation rules](../advanced/validation-rules.md)). There is **no** `export()` method — use the CLI's `docutray types export` for that.
 
 A document type also carries `conversionSpec` — the JSON → CSV/Excel column mapping used by tray export.
 

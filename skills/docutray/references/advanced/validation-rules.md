@@ -1,6 +1,6 @@
 # Validation rules: author, test, save
 
-Rules commands need CLI **0.6.0+**, Node SDK **0.2.0+** or Python SDK **0.3.0+**; checked against the published CLI **0.7.1**, Node SDK **0.3.0**, Python SDK **0.4.1**, the MCP tools and the DocuTray validation guide (docutray `main` `e12e2b65`). The API deployment must also support DSL rules. The maintained [validation guide](https://docs.docutray.com/docs/guides/validation) and [operator reference](https://docs.docutray.com/docs/guides/validation-operators) are the source of truth: consult them for any operator or behavior not shown here.
+Rules commands need CLI **0.6.0+**, Node SDK **0.2.0+** or Python SDK **0.3.0+**; pinning `today` with `referenceDate` needs CLI **0.8.0+**, Node SDK **0.4.0+** or Python SDK **0.5.0+**. Checked against the published CLI **0.8.0**, Node SDK **0.4.0**, Python SDK **0.5.0**, the MCP tools and the DocuTray validation guide (docutray `main` `e12e2b65`). The API deployment must also support DSL rules. The maintained [validation guide](https://docs.docutray.com/docs/guides/validation) and [operator reference](https://docs.docutray.com/docs/guides/validation-operators) are the source of truth: consult them for any operator or behavior not shown here.
 
 ## Choose the checks
 
@@ -50,8 +50,17 @@ field.packages[*].weight lessOrEqual 30000 warning "Peso por bulto inusual"
 
 - Conversions (sync, async, multi-prompt): the day the conversion was requested, even when revalidated later.
 - Trays: the upload day. Steps: the day the step execution started.
-- On-demand REST `POST /api/document-types/{id}/validate?referenceDate=YYYY-MM-DD` and MCP `validate_document_data` with `"referenceDate":"YYYY-MM-DD"`: that date, or the current UTC date when omitted; the response echoes `referenceDate`.
-- Client support, as of the checked versions: CLI 0.7.1 (`types rules test`), Node SDK 0.3.0 and Python SDK 0.4.1 do **not** send `referenceDate`, so they validate with the current UTC date. Newer releases may accept it as a `validate` option (a Node change is in progress); check the client's changelog or `--help` before relying on it. Otherwise use MCP or REST to reproduce a past conversion's `today`.
+- On-demand validation (REST `/validate`, MCP `validate_document_data`, CLI `types rules test`, SDK `validate`): the `referenceDate` you pass, or the current UTC date when omitted; the response echoes `referenceDate`. Pin it to reproduce a past conversion's `today` or to make a CI gate independent of the day it runs. It works with or without a rules override; anything other than a `YYYY-MM-DD` calendar day is rejected (REST `400`; see the per-client behaviour below).
+
+| Path | Pin `today` to 2024-03-31 |
+|---|---|
+| CLI 0.8.0+ | `docutray types rules test acme_invoice --data extracted.json --reference-date 2024-03-31` (human output adds a `Today:` line; `--json` carries `referenceDate`) |
+| Node SDK 0.4.0+ | `client.documentTypes.validate(typeId, data, { referenceDate: '2024-03-31' })`; `result.referenceDate` |
+| Python SDK 0.5.0+ | `client.document_types.validate(type_id, data, reference_date=date(2024, 3, 31))` (or `"2024-03-31"`; a `datetime` raises `TypeError`); `result.reference_date` is a `date` |
+| REST | `POST /api/document-types/{id}/validate?referenceDate=2024-03-31` |
+| MCP | `validate_document_data` with `"referenceDate":"2024-03-31"` |
+
+Older clients (CLI ≤ 0.7.1, Node ≤ 0.3.0, Python ≤ 0.4.1) cannot send it and always use the current UTC date: upgrade, or use MCP or REST. The CLI exits **2** with no result both when the API rejects the date and when the API does not apply it (a deployment that predates the parameter echoes no `referenceDate`): treat that exit as "could not evaluate on that date", never as an invalid document. The SDKs raise `BadRequestError` on a rejected date; against such an older API, check that the echoed `referenceDate` matches the one you sent.
 
 ### Operators worth knowing
 
@@ -114,7 +123,7 @@ A deliberately invalid fixture should exit **1** with the intended issues. Compi
 | `types rules get CODE [--raw \| --json]` | JSON is `{codeType, dslRules}`; `dslRules` is text or `null`. `--raw` emits only text, empty when there are no rules. `--raw` and `--json` are exclusive. |
 | `types rules set CODE RULES [--json]` | Positional `RULES`: file, inline DSL or `-` for stdin. No `--file` / `--rules` flag. |
 | `types rules set CODE --clear [--json]` | Remove all rules; incompatible with a positional rules value. |
-| `types rules test CODE --data DATA [--rules RULES] [--json]` | `DATA`: JSON file, inline JSON or `-`. `RULES`: file, inline DSL or `-`; omit to use saved rules. |
+| `types rules test CODE --data DATA [--rules RULES] [--reference-date YYYY-MM-DD] [--json]` | `DATA`: JSON file, inline JSON or `-`. `RULES`: file, inline DSL or `-`; omit to use saved rules. `--reference-date` (0.8.0+) fixes `today`; see [What `today` is](#what-today-is). |
 
 Only one of `--data` and `--rules` can consume stdin. Empty rules text is rejected by `set` and `test --rules`: use `set --clear` to remove saved rules; omit `--rules` to test stored rules. Path-like DSL input that does not exist fails locally. Use real files for multiline rules to avoid shell quoting problems.
 
@@ -149,7 +158,7 @@ MCP compilation failures include line/column diagnostics. `convert_document` and
 
 ## SDK and REST equivalents
 
-SDK methods take the **internal ID**, not `codeType`; in Python, `client.document_types.get_by_code(code)` resolves it, otherwise resolve it from the paginated type listing (see [Types](../platform/types.md)). Node SDK 0.3.0 and Python SDK 0.4.1 do not send `referenceDate` (later releases may; see their changelogs). These examples assume `typeId` / `type_id` already identifies the desired type.
+SDK methods take the **internal ID**, not `codeType`; in Python, `client.document_types.get_by_code(code)` resolves it, otherwise resolve it from the paginated type listing (see [Types](../platform/types.md)). To pin `today`, pass `referenceDate` (Node 0.4.0+) or `reference_date` (Python 0.5.0+); see [What `today` is](#what-today-is). These examples assume `typeId` / `type_id` already identifies the desired type.
 
 ```typescript
 // docutray Node SDK >= 0.2.0; client is a DocuTray instance
