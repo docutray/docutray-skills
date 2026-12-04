@@ -1,12 +1,12 @@
 # Validation rules: author, test, save
 
-Checked against CLI **0.6.0** (`83f8f1d`, released as 0.6.0), Node SDK **0.2.0**, Python SDK **0.3.0**, MCP tools and the monorepo validation guide. The API deployment must also support DSL rules. See the maintained [validation guide](https://docs.docutray.com/docs/guides/validation) and [operator reference](https://docs.docutray.com/docs/guides/validation-operators) for additional operators.
+Rules commands need CLI **0.6.0+**, Node SDK **0.2.0+** or Python SDK **0.3.0+**; checked against the published CLI **0.7.1**, Node SDK **0.3.0**, Python SDK **0.4.1**, the MCP tools and the DocuTray validation guide (docutray `main` `e12e2b65`). The API deployment must also support DSL rules. The maintained [validation guide](https://docs.docutray.com/docs/guides/validation) and [operator reference](https://docs.docutray.com/docs/guides/validation-operators) are the source of truth: consult them for any operator or behavior not shown here.
 
 ## Choose the checks
 
 Read the type's actual JSON Schema and saved `dslRules` first; paths must match the extracted `data`, not the conversion envelope. JSON Schema handles structure, required fields, formats and enums. DSL adds business constraints such as totals, comparisons across fields, conditions and per-item checks. Store rule text in `dslRules`, not a `validationRules` property.
 
-Rules are plain text, one per line. `#` starts a comment outside quotes. A rule has a subject, an operator and any parameters:
+Rules are plain text, one per line. `#` starts a comment outside quotes. A rule has a subject, an operator and any parameters, optionally followed by a severity and a message:
 
 ```text
 field.invoice_number required
@@ -14,9 +14,10 @@ field.total greaterThan 0
 field.currency in("CLP", "USD")
 field.due_date dateAfterOrEqual field.issue_date
 field.items[*].amount greaterOrEqual 0
+field.consignee_tax_id format rut
 
 define itemsTotal sum field.items[*].amount
-calculated.itemsTotal equalsWithPrecision(field.subtotal, 2)
+calculated.itemsTotal equalsWithPrecision(field.subtotal, 2) "Las líneas no suman el subtotal"
 define expectedTotal sum field.subtotal field.tax
 field.total equalsWithPrecision(calculated.expectedTotal, 2)
 
@@ -24,19 +25,63 @@ when field.discount greaterThan 0 then {
   field.discount_reason required
 }
 
-forEach field.items[*] as line then {
-  line.description required
-  line.quantity greaterThan 0
+forEach field.items[*] as it then {
+  it.description required
+  it.quantity greaterThan 0
+  define lineAmount multiply it.quantity it.unit_price
+  calculated.lineAmount equalsWithTolerance(it.amount, 0.01)
 }
+
+field.items[*].line sequential(1)
+field.items[*] unique(code)
+field.invoice_date dateBeforeOrEqual today "The invoice date cannot be in the future"
+field.invoice_date dateWithinDays(field.shipment_date, 0, 45)
+field.packages[*].weight lessOrEqual 30000 warning "Peso por bulto inusual"
 ```
 
-- `field.x` addresses root data, `field.supplier.tax_id` nested data, `[0]` an indexed item, and `[*]` every item. Inside `forEach`, `line.x` refers to that item; `field.x` still addresses the root.
-- Most operators skip missing/null subjects. Add `required` (also rejects empty text) or `exists` when absence must fail. A missing reference used as a parameter fails with `FIELD_REFERENCE_NOT_FOUND`.
-- Single-parameter operators accept `greaterThan 0` or `greaterThan(0)`; multiple parameters use parentheses. Quote text literals. Quoted `"field.x"` is literal text.
-- Define calculated values before use. Supported calculations include `sum`/`add`, `subtract`, `average`, `min`, `max`, `count`, `concat`, and field/literal assignment. Do not invent multiplication, division or JavaScript expressions. Undefined calculated references are rejected with line/column diagnostics by API/MCP compile checks.
-- Wildcards on the same array pair by index; comparing two different wildcard arrays has no single comparison value and reports execution errors. Use totals, a fixed index, or `forEach` with an appropriate fixed reference.
-- `forEach` requires an existing array; `when` on a missing/null field is false. Rules run in order. A failed calculation leaves its variable undefined; later references also fail.
-- API rules are limited to 64 KiB UTF-8. Do not assume arbitrary expressions or operators are supported; consult the operator reference for less common checks.
+### Syntax
+
+- `field.x` addresses root data, `field.supplier.tax_id` nested data, `[0]` an indexed item, and `[*]` every item (write `field.items[*]`, never `field.items.[*]`). Inside `forEach … as it`, `it.x` refers to that item (default alias `item` without `as`); `field.x` still addresses the root.
+- Single-parameter operators accept `greaterThan 0` or `greaterThan(0)`. Two or more values always go in parentheses: `between(0, 0.19)`, `dateBetween(a, b)`, `in("CLP", "USD")`. `in "CLP" "USD"` is a **syntax error** (the second text would be read as the message). Quote text literals; quoted `"field.x"` is literal text.
+- **Severity and message:** end any validating rule with `warning` and/or a quoted message, in either order: `<rule> [warning | error] ["message"]`. A `warning` goes to `warnings` and does not change `valid`; the message replaces the issue text but keeps `code`, `field` and `details`. It does not apply to `define` (it would be read as another operand) nor after a block's closing `}`.
+- `today` is the validation date (UTC calendar day) and works as a parameter of any date operator. Write it bare: `field.today` (a field) and `"today"` (text) both compile, so that mistake only shows up at run time. No arithmetic: `today - 30` is a syntax error; use `dateWithinDays(today, -30, 0)`. Because `today` is a UTC day, it is off by one near local midnight in both directions. Behind UTC (e.g. Chile) it advances in the local evening, so a document dated tomorrow in local time can pass a "not in the future" rule. Ahead of UTC, a document dated today can look like it is in the future for a few hours. Allow a day of margin where that matters, e.g. `dateWithinDays(today, -30, 1)`.
+
+### What `today` is
+
+- Conversions (sync, async, multi-prompt): the day the conversion was requested, even when revalidated later.
+- Trays: the upload day. Steps: the day the step execution started.
+- On-demand REST `POST /api/document-types/{id}/validate?referenceDate=YYYY-MM-DD` and MCP `validate_document_data` with `"referenceDate":"YYYY-MM-DD"`: that date, or the current UTC date when omitted; the response echoes `referenceDate`.
+- Client support, as of the checked versions: CLI 0.7.1 (`types rules test`), Node SDK 0.3.0 and Python SDK 0.4.1 do **not** send `referenceDate`, so they validate with the current UTC date. Newer releases may accept it as a `validate` option (a Node change is in progress); check the client's changelog or `--help` before relying on it. Otherwise use MCP or REST to reproduce a past conversion's `today`.
+
+### Operators worth knowing
+
+Most operators skip missing/null subjects. Add `required` (missing, `null` or `""` fail) or `exists` (missing or `null` fail) when absence must fail. A missing reference used as a **parameter** fails with `FIELD_REFERENCE_NOT_FOUND`.
+
+| Need | Use |
+|---|---|
+| Totals with rounding | `equalsWithPrecision(x, 2)`, `equalsWithTolerance(x, 0.05)`, `equalsWithinPercent(x, 2)` |
+| Check digits | `format rut` (Chilean RUT), `format iso6346` (container number); other formats: `email`, `date`, `time`, `datetime`, `url`, `phone`, `uuid` |
+| Digits that matter as written (codes, leading zeros) | `pattern("^[0-9]{8}$")` or a `format`, not `equals` (text that reads as a number is compared numerically) |
+| Dates N days apart | `dateWithinDays(reference, min, max)`: *date − reference* in `[min, max]` days |
+| Compare list elements with each other | `unique` / `unique(key, …)` (up to 8 keys), `sorted` / `sorted(desc)` / `sorted(strict)`, `sequential` / `sequential(start)` |
+
+Whole-list operators (`unique`, `sorted`, `sequential`) walk exactly **one** `[*]` list and report one issue, on the first offending element. To check an inner list per outer element, put the rule in a `forEach` over the outer list (`inv.items[*].line unique`). They cannot be used in a `when` condition.
+
+### Calculated values (`define`)
+
+- `define <name> <expression>` stores `calculated.<name>`. Expressions: `sum`/`add`, `subtract`, `multiply`, `divide`, `average`, `min`, `max`, `count` (optionally `where <property> <symbol> <number>` with `>`, `<`, `>=`, `<=`, `=`, `==` or `!=`: `define big count field.items[*] where amount > 100`; `where amount greaterThan 100` is a parse error), `concat`, or a field/literal. There are no infix expressions: `define x field.a * field.b` is a syntax error; write `define x multiply field.a field.b`.
+- `multiply` (2+ operands) and `divide` (exactly 2: dividend, divisor) take **one** value per operand. A `[*]` operand only works inside a `forEach` that binds it (`it.quantity`); outside, it is a syntax error. Division by zero fails the `define`. Results are not rounded: compare with `equalsWithTolerance` / `equalsWithPrecision`.
+- `sum … skipNull` (only `sum`) leaves out `null` values and properties missing from `[*]` elements, for nullable extraction columns. It cannot tell a missing value from a misspelled property, so pair it with an `exists … warning` rule when absence matters: `field.packages[*].weight exists warning "Bulto sin peso"`.
+- Rules run in order: define before use. Undefined `calculated` references are rejected with line/column diagnostics by API/MCP compile checks. A failed calculation (missing field, non-number, `null` without `skipNull`) reports an issue on `define` and leaves the variable undefined; later rules that use it fail with `FIELD_REFERENCE_NOT_FOUND`.
+- A variable first defined **inside** a `forEach` is recomputed per element and is undefined again after the block: a rule after the block that reads it fails. Define it before the block to keep a result (e.g. an accumulator `define acc sum 0`, then `define acc sum calculated.acc item.amount` inside).
+
+### Lists and data shape
+
+- Wildcards on the same array pair by index (`field.c[*].votes equals(field.c[*].votes_in_words)`). A `[*]` reference to a **different** list has no single value: each element reports `RULE_EXECUTION_ERROR` (other rules still run). Compare across lists with a fixed index, a `forEach` with a fixed reference, or totals computed with `define`.
+- When the extracted data is a list at the root (schema `{"type":"array"}`), write rules from `field[*]` (`field[*].amount greaterThan 0`, `forEach field[*] as invoice`). Prefer extracting several documents as a list under a root property (`invoices`) when you design the schema.
+- `PATH_SHAPE_MISMATCH` means the rule does not match the data shape: `[*]` over a value that is not a list, or `field.x` when the root is a list. Fix the path (or the schema); a custom message does not replace it, a `warning` suffix applies.
+- `forEach` requires an existing array (otherwise `INVALID_TYPE`); `when` on a missing/null field is false and runs `otherwise`; a `when` on `[*]` holds when any element matches.
+- API rules are limited to 64 KiB UTF-8. Do not assume arbitrary expressions or operators are supported; check the operator reference for anything not listed here.
 
 ## CLI workflow (0.6.0+)
 
@@ -91,7 +136,7 @@ Test exits are **0 valid / 1 invalid / 2 error**. Unlike conversion commands, th
    {"document_type":"acme_invoice","data":{"total":10},"dslRules":"field.total greaterThan 0"}
    ```
 
-   Omit `dslRules` to use saved rules. `null` or empty text disables DSL for this dry-run only; the schema still runs. No rules or versions are saved.
+   Omit `dslRules` to use saved rules. `null` or empty text disables DSL for this dry-run only; the schema still runs. Optional `referenceDate` (`YYYY-MM-DD`) sets what `today` means; `data` may be a list for root-list types. No rules or versions are saved.
 3. Save using `update_document_type_validation_rules`:
 
    ```json
@@ -104,7 +149,7 @@ MCP compilation failures include line/column diagnostics. `convert_document` and
 
 ## SDK and REST equivalents
 
-SDK methods take the **internal ID**, not `codeType`; resolve it from the paginated type listing first (see [Types](../platform/types.md)). These examples assume `typeId` / `type_id` already identifies the desired type.
+SDK methods take the **internal ID**, not `codeType`; in Python, `client.document_types.get_by_code(code)` resolves it, otherwise resolve it from the paginated type listing (see [Types](../platform/types.md)). Node SDK 0.3.0 and Python SDK 0.4.1 do not send `referenceDate` (later releases may; see their changelogs). These examples assume `typeId` / `type_id` already identifies the desired type.
 
 ```typescript
 // docutray Node SDK >= 0.2.0; client is a DocuTray instance
@@ -139,6 +184,7 @@ REST (`Authorization: Bearer $DOCUTRAY_API_KEY`):
 | Read | `GET /api/document-types/{id-or-code}` → stored `dslRules` |
 | Test stored rules | `POST /api/document-types/{id}/validate` with the extracted object as the entire JSON body |
 | Dry-run override | Same endpoint, body `{"data":{"total":10},"dslRules":"field.total greaterThan 0"}` |
+| Fix `today` | Add `?referenceDate=YYYY-MM-DD` to the validate URL (invalid dates → `400`) |
 | Replace | `PUT /api/document-types/{id}` with `{"dslRules":"field.total greaterThan 0"}` |
 | Clear | Same PUT with `{"dslRules":null}` |
 

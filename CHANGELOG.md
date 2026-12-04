@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- `references/advanced/validation-rules.md` matches the current validation DSL ([#22](https://github.com/docutray/docutray-skills/issues/22)): it no longer forbids multiplication and division (`define … multiply` / `divide`, per item inside `forEach`), and documents `today` and how it resolves (`referenceDate` on REST `/validate` and MCP `validate_document_data`; CLI 0.7.1, Node SDK 0.3.0 and Python SDK 0.4.1 do not send it, later releases may), the `warning` / custom-message suffix, `sum … skipNull`, `format rut` / `iso6346`, `count … where` with a symbol comparison, `dateWithinDays`, `unique` / `sorted` / `sequential`, root-list documents (`field[*]`, `PATH_SHAPE_MISMATCH`), that `in "A" "B"` needs parentheses, and that variables first defined in a `forEach` do not survive the block. Cross-list `[*]` comparisons name `RULE_EXECUTION_ERROR`. Checked against CLI 0.7.1, Node SDK 0.3.0 and Python SDK 0.4.1.
+- `SKILL.md` validation section points to those capabilities before an agent declares a rule inexpressible.
+
 ## [1.5.0] - 2026-12-02
 
 ### Added

@@ -371,7 +371,7 @@ docutray types get invoice                                  # → "Export spec: 
 
 ### Validation rules (`dslRules`)
 
-Read the actual `jsonSchema` and existing `dslRules` first. Write rules for the user’s business constraints using those field names, then **dry-run before saving**, checking representative valid and invalid data. JSON Schema checks structure; DSL checks business logic. Most operators skip missing/null subjects: use `required` when presence matters.
+Read the actual `jsonSchema` and existing `dslRules` first. Write rules for the user’s business constraints using those field names, then **dry-run before saving**, checking representative valid and invalid data. JSON Schema checks structure; DSL checks business logic. Most operators skip missing/null subjects: use `required` when presence matters. The DSL has more than comparisons: `define` with `multiply`/`divide` (per item, inside `forEach`), `sum … skipNull` for nullable columns, `today` in date operators, `warning` / custom messages per rule, `unique`/`sorted`/`sequential` over a list, and `format rut`/`iso6346`. Check the reference before telling a user something cannot be expressed.
 
 ```bash
 docutray types rules get acme_invoice --raw > rules.dsl
