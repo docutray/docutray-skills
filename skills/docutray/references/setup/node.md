@@ -188,7 +188,7 @@ const docType = await client.documentTypes.get(docTypeId);
 console.log(docType.jsonSchema);
 ```
 
-`documentTypes` also exposes `create(params)`, `update(id, params)`, and `validate(id, data)`. There is **no** `export()` method — use the CLI's `docutray types export` for that.
+`documentTypes` also exposes `create(params)`, `update(id, params)`, and `validate(id, data, params?, options?)` (`params`: `{ dslRules?, referenceDate? }`; `referenceDate` needs 0.4.0+, see [Validation rules](../advanced/validation-rules.md)). There is **no** `export()` method — use the CLI's `docutray types export` for that.
 
 ### Read a Document Type's Export Spec
 

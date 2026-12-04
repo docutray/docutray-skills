@@ -50,7 +50,7 @@ field.packages[*].weight lessOrEqual 30000 warning "Peso por bulto inusual"
 
 - Conversions (sync, async, multi-prompt): the day the conversion was requested, even when revalidated later.
 - Trays: the upload day. Steps: the day the step execution started.
-- On-demand validation (REST `/validate`, MCP `validate_document_data`, CLI `types rules test`, SDK `validate`): the `referenceDate` you pass, or the current UTC date when omitted; the response echoes `referenceDate`. Pin it to reproduce a past conversion's `today` or to make a CI gate independent of the day it runs. It works with or without a rules override; anything other than a `YYYY-MM-DD` calendar day is rejected with `400`.
+- On-demand validation (REST `/validate`, MCP `validate_document_data`, CLI `types rules test`, SDK `validate`): the `referenceDate` you pass, or the current UTC date when omitted; the response echoes `referenceDate`. Pin it to reproduce a past conversion's `today` or to make a CI gate independent of the day it runs. It works with or without a rules override; anything other than a `YYYY-MM-DD` calendar day is rejected (REST `400`; see the per-client behaviour below).
 
 | Path | Pin `today` to 2024-03-31 |
 |---|---|
