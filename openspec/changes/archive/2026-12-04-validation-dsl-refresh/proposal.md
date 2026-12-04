@@ -4,7 +4,7 @@
 
 ## What Changes
 
-- Rewrite the syntax part of `validation-rules.md`: current client versions (CLI 0.7.1, Node 0.3.0, Python 0.4.1) with unchanged rules floors, a parser-accepted example block, severity/message suffix, `today` resolution (and that CLI/SDKs do not send `referenceDate`), an operator table for the new operators, `define` with `multiply`/`divide`/`skipNull`, list/shape rules, and the `in(...)` parentheses requirement.
+- Rewrite the syntax part of `validation-rules.md`: current client versions (CLI 0.7.1, Node 0.3.0, Python 0.4.1) with unchanged rules floors, a parser-accepted example block, severity/message suffix, `today` resolution (and which checked client versions do not send `referenceDate` yet), an operator table for the new operators, `define` with `multiply`/`divide`/`skipNull`, list/shape rules, and the `in(...)` parentheses requirement.
 - Add `referenceDate` to the MCP and REST tables; note Python `get_by_code()`.
 - `SKILL.md`: one sentence listing the newer DSL capabilities so agents check the reference before declaring something inexpressible.
 - No version bump: release metadata goes in a separate release.

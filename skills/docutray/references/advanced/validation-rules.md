@@ -44,14 +44,14 @@ field.packages[*].weight lessOrEqual 30000 warning "Peso por bulto inusual"
 - `field.x` addresses root data, `field.supplier.tax_id` nested data, `[0]` an indexed item, and `[*]` every item (write `field.items[*]`, never `field.items.[*]`). Inside `forEach … as it`, `it.x` refers to that item (default alias `item` without `as`); `field.x` still addresses the root.
 - Single-parameter operators accept `greaterThan 0` or `greaterThan(0)`. Two or more values always go in parentheses: `between(0, 0.19)`, `dateBetween(a, b)`, `in("CLP", "USD")`. `in "CLP" "USD"` is a **syntax error** (the second text would be read as the message). Quote text literals; quoted `"field.x"` is literal text.
 - **Severity and message:** end any validating rule with `warning` and/or a quoted message, in either order: `<rule> [warning | error] ["message"]`. A `warning` goes to `warnings` and does not change `valid`; the message replaces the issue text but keeps `code`, `field` and `details`. It does not apply to `define` (it would be read as another operand) nor after a block's closing `}`.
-- `today` is the validation date (UTC calendar day) and works as a parameter of any date operator. Write it bare, not `field.today` or `"today"`. No arithmetic: `today - 30` is a syntax error; use `dateWithinDays(today, -30, 0)`. In time zones ahead of UTC allow a day of margin, e.g. `dateWithinDays(today, -30, 1)`.
+- `today` is the validation date (UTC calendar day) and works as a parameter of any date operator. Write it bare: `field.today` (a field) and `"today"` (text) both compile, so that mistake only shows up at run time. No arithmetic: `today - 30` is a syntax error; use `dateWithinDays(today, -30, 0)`. Because `today` is a UTC day, it is off by one near local midnight in both directions. Behind UTC (e.g. Chile) it advances in the local evening, so a document dated tomorrow in local time can pass a "not in the future" rule. Ahead of UTC, a document dated today can look like it is in the future for a few hours. Allow a day of margin where that matters, e.g. `dateWithinDays(today, -30, 1)`.
 
 ### What `today` is
 
 - Conversions (sync, async, multi-prompt): the day the conversion was requested, even when revalidated later.
 - Trays: the upload day. Steps: the day the step execution started.
 - On-demand REST `POST /api/document-types/{id}/validate?referenceDate=YYYY-MM-DD` and MCP `validate_document_data` with `"referenceDate":"YYYY-MM-DD"`: that date, or the current UTC date when omitted; the response echoes `referenceDate`.
-- CLI `types rules test` and the SDK `validate` methods do **not** send `referenceDate` yet, so they always use the current UTC date. To reproduce a past conversion's `today`, use MCP or REST.
+- Client support, as of the checked versions: CLI 0.7.1 (`types rules test`), Node SDK 0.3.0 and Python SDK 0.4.1 do **not** send `referenceDate`, so they validate with the current UTC date. Newer releases may accept it as a `validate` option (a Node change is in progress); check the client's changelog or `--help` before relying on it. Otherwise use MCP or REST to reproduce a past conversion's `today`.
 
 ### Operators worth knowing
 
@@ -69,7 +69,7 @@ Whole-list operators (`unique`, `sorted`, `sequential`) walk exactly **one** `[*
 
 ### Calculated values (`define`)
 
-- `define <name> <expression>` stores `calculated.<name>`. Expressions: `sum`/`add`, `subtract`, `multiply`, `divide`, `average`, `min`, `max`, `count` (optionally `where <property> <comparison> <number>`), `concat`, or a field/literal. There are no infix expressions: `define x field.a * field.b` is a syntax error; write `define x multiply field.a field.b`.
+- `define <name> <expression>` stores `calculated.<name>`. Expressions: `sum`/`add`, `subtract`, `multiply`, `divide`, `average`, `min`, `max`, `count` (optionally `where <property> <symbol> <number>` with `>`, `<`, `>=`, `<=`, `=`, `==` or `!=`: `define big count field.items[*] where amount > 100`; `where amount greaterThan 100` is a parse error), `concat`, or a field/literal. There are no infix expressions: `define x field.a * field.b` is a syntax error; write `define x multiply field.a field.b`.
 - `multiply` (2+ operands) and `divide` (exactly 2: dividend, divisor) take **one** value per operand. A `[*]` operand only works inside a `forEach` that binds it (`it.quantity`); outside, it is a syntax error. Division by zero fails the `define`. Results are not rounded: compare with `equalsWithTolerance` / `equalsWithPrecision`.
 - `sum … skipNull` (only `sum`) leaves out `null` values and properties missing from `[*]` elements, for nullable extraction columns. It cannot tell a missing value from a misspelled property, so pair it with an `exists … warning` rule when absence matters: `field.packages[*].weight exists warning "Bulto sin peso"`.
 - Rules run in order: define before use. Undefined `calculated` references are rejected with line/column diagnostics by API/MCP compile checks. A failed calculation (missing field, non-number, `null` without `skipNull`) reports an issue on `define` and leaves the variable undefined; later rules that use it fail with `FIELD_REFERENCE_NOT_FOUND`.
@@ -149,7 +149,7 @@ MCP compilation failures include line/column diagnostics. `convert_document` and
 
 ## SDK and REST equivalents
 
-SDK methods take the **internal ID**, not `codeType`; in Python, `client.document_types.get_by_code(code)` resolves it, otherwise resolve it from the paginated type listing (see [Types](../platform/types.md)). Neither SDK sends `referenceDate`. These examples assume `typeId` / `type_id` already identifies the desired type.
+SDK methods take the **internal ID**, not `codeType`; in Python, `client.document_types.get_by_code(code)` resolves it, otherwise resolve it from the paginated type listing (see [Types](../platform/types.md)). Node SDK 0.3.0 and Python SDK 0.4.1 do not send `referenceDate` (later releases may; see their changelogs). These examples assume `typeId` / `type_id` already identifies the desired type.
 
 ```typescript
 // docutray Node SDK >= 0.2.0; client is a DocuTray instance

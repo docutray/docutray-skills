@@ -13,7 +13,7 @@ The skill SHALL teach DSL authoring against the actual schema, dry-run testing b
 
 #### Scenario: Current DSL surface
 - **WHEN** `references/advanced/validation-rules.md` is read
-- **THEN** it documents `multiply`/`divide` in `define`, `sum … skipNull`, the `warning`/message suffix, `today` and how it resolves (including that CLI and SDKs do not send `referenceDate`), `dateWithinDays`, `format rut`/`iso6346`, `unique`/`sorted`/`sequential`, `field[*]` with `PATH_SHAPE_MISMATCH`, parenthesized multi-value parameters, and forEach-scoped variables, and it SHALL NOT forbid multiplication or division
+- **THEN** it documents `multiply`/`divide` in `define`, `sum … skipNull`, the `warning`/message suffix, `today` and how it resolves (including which client versions can send `referenceDate`, stated relative to the versions the reference was checked against rather than as a permanent limitation), `dateWithinDays`, `format rut`/`iso6346`, `unique`/`sorted`/`sequential`, `field[*]` with `PATH_SHAPE_MISMATCH`, parenthesized multi-value parameters, and forEach-scoped variables, and it SHALL NOT forbid multiplication or division
 
 #### Scenario: Examples compile
 - **WHEN** a DSL example appears in the skill
