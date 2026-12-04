@@ -42,7 +42,7 @@ If your tool list includes any DocuTray MCP server (the DocuTray plugin, the cla
 | `docutray types list [--search …]` | `list_document_types` |
 | `docutray types get <code>` | `get_document_type` |
 | `docutray types rules get <code>` | `get_document_type` (`dslRules`) |
-| `docutray types rules test <code> --data data.json --rules rules.dsl` | `validate_document_data` (`document_type`, `data`, optional `dslRules` override) |
+| `docutray types rules test <code> --data data.json --rules rules.dsl` | `validate_document_data` (`document_type`, `data`, optional `dslRules` override; `referenceDate` ↔ CLI `--reference-date`) |
 | `docutray types rules set <code> rules.dsl` / `--clear` | `update_document_type_validation_rules` (exactly one of `documentTypeId` / `codeType`, plus `dslRules`; `null` clears) |
 
 Use the CLI, an SDK or the REST API (sections below) only when the MCP tools are not available, or for operations they do not cover (creating or editing schemas, running steps, exporting types). Rule writes through MCP require `docutray:document_types:write`; test proposed rules with `validate_document_data` before saving.
@@ -386,7 +386,7 @@ docutray types rules test acme_invoice --data extracted.json
 docutray types rules set acme_invoice --clear
 ```
 
-Requires CLI **0.6.0+**. `set` takes a positional file, inline DSL or `-` for stdin, **not** `--file` or `--rules`; `--clear` cannot accompany a rules argument. `test` requires `--data` (JSON file, inline JSON or `-`) and accepts `--rules` (file, inline DSL or `-`); only one input can use stdin. `test` exit codes: **0 valid, 1 invalid, 2 error** (including invalid DSL, input or API failures). Empty rule input is rejected: omit `--rules` to test stored rules; use `set --clear` to remove them. Only organization-owned types can be changed; public platform types cannot.
+Requires CLI **0.6.0+**. `set` takes a positional file, inline DSL or `-` for stdin, **not** `--file` or `--rules`; `--clear` cannot accompany a rules argument. `test` requires `--data` (JSON file, inline JSON or `-`) and accepts `--rules` (file, inline DSL or `-`); only one input can use stdin. `test` exit codes: **0 valid, 1 invalid, 2 error** (including invalid DSL, input or API failures). `test --reference-date YYYY-MM-DD` (CLI **0.8.0+**) fixes the date `today` stands for; the command exits 2 with no result if the API rejects or does not apply it. Empty rule input is rejected: omit `--rules` to test stored rules; use `set --clear` to remove them. Only organization-owned types can be changed; public platform types cannot.
 
 With MCP, use `get_document_type`, then `validate_document_data` with the proposed `dslRules` override, then `update_document_type_validation_rules`, and read back. A dry-run never saves rules. Compilation errors include line/column diagnostics; fix them before retrying.
 
