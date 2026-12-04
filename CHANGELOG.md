@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-04
+
 ### Changed
 
 - `references/advanced/validation-rules.md` names the client versions that pin `today` with `referenceDate` ([#24](https://github.com/docutray/docutray-skills/issues/24)): CLI 0.8.0 (`types rules test --reference-date`), Node SDK 0.4.0 (`referenceDate` option) and Python SDK 0.5.0 (`reference_date`), with one example per path alongside REST `?referenceDate=` and MCP `validate_document_data`. It documents that the CLI exits 2 with no result when the API rejects the date or does not apply it, and that older clients always use the current UTC date. `SKILL.md` mentions `--reference-date`; `references/setup/node.md` and `python.md` show the full `validate` signatures. Checked against CLI 0.8.0, Node SDK 0.4.0 and Python SDK 0.5.0.
