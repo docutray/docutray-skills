@@ -261,10 +261,15 @@ docutray convert invoice.pdf -t electronic_invoice > result.json
 # Identify then convert
 TYPE=$(docutray identify document.pdf | jq -re '.document_type.code') || exit 1
 docutray convert document.pdf -t "$TYPE"
+```
 
-# Batch a directory
+Batch a directory:
+
+```bash
 for f in documents/*.pdf; do
-  docutray convert "$f" -t electronic_invoice --async > "${f%.pdf}.json" || echo "Failed: $f" >&2
+  # The status is checked because CLI 0.9.0 and earlier exit with 0 when the document ends in ERROR
+  docutray convert "$f" -t electronic_invoice --async > "${f%.pdf}.json" \
+    && jq -e '.status == "SUCCESS"' "${f%.pdf}.json" > /dev/null || echo "Failed: $f" >&2
 done
 ```
 

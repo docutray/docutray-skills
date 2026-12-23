@@ -14,7 +14,7 @@ description: >-
   task involves docutray, document conversion, document-type identification,
   splitting a bundle or multi-document file, or extraction schemas.
 metadata:
-  version: "1.6.0"
+  version: "1.7.0"
 ---
 
 # DocuTray
@@ -151,6 +151,7 @@ docutray convert invoice.pdf -t electronic_invoice \
 **Before you automate it:**
 
 - **Never resend a document after a timeout.** The work goes on and is billed; sending it again can be billed again. With `--async`, resume with `docutray convert status <conversion-id>`: the error names the ID. Without `--async` there is no ID.
+- **CLI 0.9.0 and earlier send the document again by themselves**: without `--async` they wait 60 seconds, and then resend it up to 2 times, which can be billed each time. Use `--async` if the document can take more than a minute.
 - Exit codes: `0` success, `1` failure (also when the document ends in `ERROR`), `2` unknown flag, with plain text on stderr. **CLI 0.9.0 and earlier exit `0` when `--async` or `steps run` ends in `ERROR`**: check `.status` too.
 - `--webhook-url` has no effect: webhooks are configured per organization in the dashboard.
 
@@ -411,7 +412,9 @@ docutray convert document.pdf -t "$TYPE"
 
 ```bash
 for f in documents/*.pdf; do
-  docutray convert "$f" -t electronic_invoice --async > "${f%.pdf}.json" || echo "Failed: $f" >&2
+  # The status is checked because CLI 0.9.0 and earlier exit with 0 when the document ends in ERROR
+  docutray convert "$f" -t electronic_invoice --async > "${f%.pdf}.json" \
+    && jq -e '.status == "SUCCESS"' "${f%.pdf}.json" > /dev/null || echo "Failed: $f" >&2
 done
 ```
 
@@ -443,7 +446,7 @@ docutray convert invoice.pdf -t electronic_invoice
 | OAuth logged into the wrong organization | The user has several DocuTray orgs and chose another one on the consent screen, or the CLI is older than 0.5.0 (it picked one on its own) | Re-run `docutray login --oauth` and pick the organization on the consent screen; upgrade first with `npm i -g @docutray/cli@latest` if `docutray --version` is below 0.5.0. Headless fallback: create an API key in that org's dashboard and run `docutray login --api-key <key>` |
 | `Error: Nonexistent flag: --output` (or `--format`) on `convert` | Flag does not exist | Use shell redirection `> result.json` |
 | `401` | Missing, invalid or revoked key | `docutray status` shows which key is in use, and its source; log in again or re-export `DOCUTRAY_API_KEY` |
-| Timeout on `convert`, `identify`, `steps run` or `split` | The work goes on in the server, and is billed | Do not send the document again: read the status with the ID in the error. Use `--async` for long documents |
+| Timeout on `convert`, `steps run` or `split` | The work goes on in the server, and is billed | Do not send the document again. `convert --async` and `split` name the ID in the error: read the status with it. `steps run` does not name it up to CLI 0.9.0: run long steps with `--no-wait` |
 | `402` | The monthly page quota is used up. It is not a rate limit | Check the plan, or wait for the quota to reset; retrying does not help |
 | `403 You do not have permission to use this document type` on `convert` | The code does not exist, is a draft or belongs to another organization | `docutray types list --search <term>` |
 | `400` on `convert` that mentions multi-prompt | The type needs the asynchronous route | Add `--async` |

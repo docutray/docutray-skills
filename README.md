@@ -52,7 +52,7 @@ Learn more at [docutray.com](https://docutray.com) · [CLI docs](https://docs.do
 
 This repository uses [OpenSpec](https://github.com/openspec-dev/openspec) for change management and follows the [Agent Skills specification](https://agentskills.io).
 
-The tests run the examples of the skill against a simulated API. They need Node 22 or later, Python 3.10 or later, `jq` and `curl`:
+The tests run the examples of the skill against a simulated API. They need Node 22 or later, Python 3.10 or later, `jq`, `curl` and GNU coreutils:
 
 ```bash
 cd tests

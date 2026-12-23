@@ -164,6 +164,7 @@ ID=$(curl -s --fail-with-body \
   -F "image=@invoice.pdf" \
   -F "document_type_code=invoice" \
   https://app.docutray.com/api/convert-async | jq -re '.conversion_id') || exit 1
+echo "Conversion: $ID" >&2 # to resume if the loop stops
 
 while true; do
   RESULT=$(curl -s --fail-with-body -H "Authorization: Bearer $DOCUTRAY_API_KEY" \

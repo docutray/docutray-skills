@@ -32,7 +32,7 @@ docutray steps run extract-fields invoice.pdf --no-wait
 docutray steps run extract-fields invoice.pdf --metadata '{"ref":"order-123"}'
 ```
 
-The wait is 5 minutes and cannot be changed. For longer steps use `--no-wait` and read the status with the ID.
+The wait is 5 minutes and cannot be changed. For longer steps use `--no-wait` and read the status with the ID. **CLI 0.9.0 and earlier do not show the ID when the wait times out**, so there is no way to resume: with them, use `--no-wait` for any step that can take more than 5 minutes.
 
 ### `steps status`
 
@@ -48,6 +48,7 @@ The run returns the ID as **`id`**. Everything is at the root of the JSON: there
 
 ```bash
 exec_id=$(docutray steps run extract-fields invoice.pdf --no-wait | jq -re '.id') || exit 1
+echo "Execution: $exec_id" >&2 # to resume if the loop stops
 
 while true; do
   result=$(docutray steps status "$exec_id") || exit 1
@@ -186,7 +187,7 @@ With a file upload, send `document_metadata` as a JSON string with flat values (
 | `402` | The pages do not fit in the monthly quota. Nothing was processed | Smaller file or more quota |
 | `422` | Password-protected or unreadable PDF | Export the document again; the same file fails again |
 | Status `ERROR` | The processing failed | Read `error.message` before you run it again |
-| Timeout while waiting | The step is still running | `docutray steps status <execution-id>` |
+| Timeout while waiting | The step is still running | `docutray steps status <execution-id>`. Up to CLI 0.9.0, `steps run` only shows the ID with `--no-wait` |
 
 **Do not wrap a run in a loop that retries any error.** After a timeout or a `5xx` the step may be running, and another run can be billed again. See [Timeouts, retries and billing](convert.md#timeouts-retries-and-billing).
 

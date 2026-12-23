@@ -2,7 +2,7 @@
 
 - [x] 1.1 Correct fields, states, codes, flags and REST names in `SKILL.md` and the references.
 - [x] 1.2 Explain exit codes, timeouts, retries and billing, drafts and the base URL of the SDKs.
-- [x] 1.3 CHANGELOG `[Unreleased]` entry and README.
+- [x] 1.3 CHANGELOG entry, version 1.7.0 and README.
 
 ## 2. Tests
 

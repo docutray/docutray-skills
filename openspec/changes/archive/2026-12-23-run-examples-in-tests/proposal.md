@@ -7,7 +7,7 @@ Several examples of the skill failed or misled agents: response fields and state
 - Correct `SKILL.md` and the references against CLI 0.9.0, Node SDK 0.5.0, Python SDK 0.6.0 and the API.
 - Explain exit codes, timeouts, retries and billing, drafts, and what differs up to those versions.
 - Add `tests/`, which runs the examples against a simulated API and blocks any other connection, and a workflow for it.
-- No version bump: release metadata goes in a separate release.
+- Version 1.7.0: merging publishes the plugin.
 
 ## Capabilities
 
@@ -17,4 +17,4 @@ Several examples of the skill failed or misled agents: response fields and state
 
 ## Impact
 
-`skills/docutray/`, `tests/`, `.github/workflows/tests.yml`, `README.md`, `CHANGELOG.md` (Unreleased). No API, CLI or SDK changes.
+`skills/docutray/`, `tests/`, `.github/workflows/tests.yml`, `README.md`, `CHANGELOG.md`, `.claude-plugin/plugin.json`. No API, CLI or SDK changes.

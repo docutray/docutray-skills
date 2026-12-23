@@ -93,7 +93,7 @@ fi
 | CLI `convert`, `identify` | One request, up to 5 minutes | There is no ID to resume with. Check your usage before you send the document again |
 | CLI `convert --async` | `--timeout`, 300 s by default | `docutray convert status <conversion-id>` |
 | CLI `identify --async` | 5 minutes, fixed | The CLI has no command to read it later |
-| CLI `steps run` | 5 minutes, fixed | `docutray steps status <execution-id>` |
+| CLI `steps run` | 5 minutes, fixed | `docutray steps status <execution-id>`. CLI 0.9.0 and earlier do not show the ID: run long steps with `--no-wait` |
 | CLI `split` | `--timeout`, 1800 s by default | `docutray split status <split-id>` |
 | SDK `convert.run()`, `identify.run()` | One request: up to 5 minutes in Node (the limit of its `fetch`) and 10 in Python | No ID, as in the CLI |
 | SDK `wait()` of conversions, identifications and steps | 5 minutes by default. `timeout` changes it: milliseconds in Node, seconds in Python | `getStatus(id)` / `get_status(id)` |
@@ -275,20 +275,24 @@ Status values: `ENQUEUED` → `PROCESSING` → `SUCCESS` | `ERROR`. `status` is 
 ```bash
 # Same type for every file; a failed file does not stop the others
 for f in documents/*.pdf; do
-  docutray convert "$f" -t electronic_invoice --async > "${f%.pdf}.json" || echo "Failed: $f" >&2
+  # The status is checked because CLI 0.9.0 and earlier exit with 0 when the document ends in ERROR
+  docutray convert "$f" -t electronic_invoice --async > "${f%.pdf}.json" \
+    && jq -e '.status == "SUCCESS"' "${f%.pdf}.json" > /dev/null || echo "Failed: $f" >&2
 done
 
 # Identify each file first, then convert
 for f in documents/*.pdf; do
-  TYPE=$(docutray identify "$f" --types invoice,receipt,electronic_invoice | jq -re '.document_type.code') || continue
-  docutray convert "$f" -t "$TYPE" --async > "${f%.pdf}.json" || echo "Failed: $f" >&2
+  TYPE=$(docutray identify "$f" --types invoice,receipt,electronic_invoice | jq -re '.document_type.code') \
+    || { echo "Failed: $f" >&2; continue; }
+  docutray convert "$f" -t "$TYPE" --async > "${f%.pdf}.json" \
+    && jq -e '.status == "SUCCESS"' "${f%.pdf}.json" > /dev/null || echo "Failed: $f" >&2
 done
 ```
 
 ### Python (up to 4 at a time)
 
 ```python
-import asyncio, json
+import asyncio, json, sys
 from pathlib import Path
 from docutray import AsyncClient
 
@@ -297,13 +301,18 @@ async def main():
     slots = asyncio.Semaphore(4)
 
     async def convert(path: Path):
-        async with slots:
-            status = await client.convert.run_async(file=path, document_type_code="electronic_invoice")
-            result = await status.wait_async()
-        if result.status == "SUCCESS":
+        conversion_id = None
+        try:
+            async with slots:
+                status = await client.convert.run_async(file=path, document_type_code="electronic_invoice")
+                conversion_id = status.conversion_id
+                result = await status.wait_async()
+            if result.status != "SUCCESS":
+                raise RuntimeError(result.error)
             path.with_suffix(".json").write_text(json.dumps(result.data))
-        else:
-            print(f"Failed: {path}: {result.error}")
+        except Exception as error:
+            # After a timeout, read it later with get_status(conversion_id): do not send it again
+            print(f"Failed: {path} ({conversion_id or 'no ID'}): {error}", file=sys.stderr)
 
     await asyncio.gather(*[convert(p) for p in Path("documents").glob("*.pdf")])
 
@@ -324,16 +333,20 @@ const files = (await readdir("documents")).filter((f) => f.endsWith(".pdf"));
 async function worker() {
   for (let name = files.shift(); name; name = files.shift()) {
     const path = join("documents", name);
-    const status = await client.convert.runAsync({
-      file: readFileSync(path),
-      filename: name,
-      documentTypeCode: "electronic_invoice",
-    });
-    const result = await status.wait();
-    if (result.status === "SUCCESS") {
+    let conversionId;
+    try {
+      const status = await client.convert.runAsync({
+        file: readFileSync(path),
+        filename: name,
+        documentTypeCode: "electronic_invoice",
+      });
+      conversionId = status.conversion_id;
+      const result = await status.wait();
+      if (result.status !== "SUCCESS") throw new Error(result.error ?? "conversion failed");
       await writeFile(path.replace(/\.pdf$/, ".json"), JSON.stringify(result.data));
-    } else {
-      console.error(`Failed: ${path}: ${result.error}`);
+    } catch (error) {
+      // After a timeout, read it later with getStatus(conversionId): do not send it again
+      console.error(`Failed: ${path} (${conversionId ?? "no ID"}): ${error}`);
     }
   }
 }

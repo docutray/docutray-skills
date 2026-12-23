@@ -82,7 +82,7 @@ const segment = (index, code, start, end) => ({
   regions: null,
 })
 
-async function respond(request, outcome) {
+async function respond(request, outcome, state) {
   const url = new URL(request.url)
   const {pathname: path} = url
   const key = `${request.method} ${path}`
@@ -103,11 +103,17 @@ async function respond(request, outcome) {
 
   if (key === 'POST /api/convert-async') {
     requireKnown((await readDocument(request)).document_type_code)
+    if (outcome === 'STATUS_DOWN' && !state.started) {
+      state.started = true
+      return {conversion_id: 'conv_down', status: 'ENQUEUED', status_url: '/api/convert-async/status/conv_down'}
+    }
+
     return {conversion_id: 'conv_abc123', status: 'ENQUEUED', status_url: '/api/convert-async/status/conv_abc123'}
   }
 
   if (path.startsWith('/api/convert-async/status/')) {
     const conversion_id = path.split('/').pop()
+    if (conversion_id === 'conv_down') throw new ApiError(500, 'Status not available')
     return failed
       ? {conversion_id, error: 'Unreadable document', status: 'ERROR'}
       : {conversion_id, data, status: 'SUCCESS', validation: {errors: [], valid: true, warnings: []}}
@@ -198,8 +204,9 @@ async function respond(request, outcome) {
   throw new ApiError(404, `Not found: ${key}`)
 }
 
-/** `outcome` is how the jobs end, SUCCESS or ERROR; with DRAFT, the organization also has a draft. */
+/** `outcome` is how the jobs end, SUCCESS or ERROR; with DRAFT, the organization also has a draft; with STATUS_DOWN, the status of the first conversion fails. */
 export async function startApi(outcome) {
+  const state = {}
   const server = createServer(async (incoming, outgoing) => {
     const chunks = []
     for await (const chunk of incoming) chunks.push(chunk)
@@ -211,7 +218,7 @@ export async function startApi(outcome) {
     let status = 200
     let body
     try {
-      body = await respond(request, outcome)
+      body = await respond(request, outcome, state)
     } catch (error) {
       status = error instanceof ApiError ? error.status : 500
       body = {error: error.message}

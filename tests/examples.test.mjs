@@ -22,7 +22,7 @@ const CLI = join(TESTS, 'node_modules/@docutray/cli')
 const VENV = join(TESTS, '.venv/bin/python')
 const PYTHON = process.env.PYTHON ?? (existsSync(VENV) ? VENV : 'python3')
 const NO_NETWORK = join(TESTS, 'no-network')
-const TIMEOUT = 60_000
+const TIMEOUT_SECONDS = 60
 
 /** Examples that cannot run here. Each pattern must match at least one. */
 const NOT_RUN = [/^(# [^\n]*\n)*(npm install|yarn add|pip install|poetry add)/]
@@ -119,7 +119,7 @@ exec "$(PATH="\${PATH#*:}" command -v curl)" -sS --noproxy '*' --fail-with-body 
   }
 
   /** The environment is not inherited, and HOME is temporary: no real API key can be read. */
-  function run({code, language}, outcome = 'SUCCESS') {
+  function run({code, language}, outcome = 'SUCCESS', seconds = TIMEOUT_SECONDS) {
     const cwd = workspace()
     const source = code.replaceAll('<your-api-key>', 'example_key')
     let command = ['bash', '-eo', 'pipefail', '-c', source]
@@ -142,9 +142,10 @@ exec "$(PATH="\${PATH#*:}" command -v curl)" -sS --noproxy '*' --fail-with-body 
       PATH: [bin, dirname(process.execPath), process.env.PATH].join(delimiter),
     }
     return new Promise((done) => {
-      const child = execFile(command[0], command.slice(1), {cwd, env, killSignal: 'SIGKILL', timeout: TIMEOUT}, (error, stdout, stderr) => {
+      // `timeout` also ends the children of the example
+      const child = execFile('timeout', ['-s', 'KILL', String(seconds), ...command], {cwd, env}, (error, stdout, stderr) => {
         const blocked = existsSync(env.NETWORK_LOG) ? readFileSync(env.NETWORK_LOG, 'utf8') : ''
-        done({blocked, code: error ? Number(error.code) : 0, stderr, stdout})
+        done({blocked, code: error ? (error.signal ?? error.code) : 0, converted: readdirSync(join(cwd, 'documents')).filter((name) => name.endsWith('.json')), stderr, stdout})
       })
       child.stdin.end()
     })
@@ -247,8 +248,8 @@ exec "$(PATH="\${PATH#*:}" command -v curl)" -sS --noproxy '*' --fail-with-body 
   })
 
   for (const [name, file, text, stderr] of [
-    ['the polling loop of a step', 'references/platform/steps.md', 'steps status "$exec_id"', 'Unreadable document\n'],
-    ['the polling loop of REST', 'references/setup/rest.md', 'convert-async/status/$ID', 'Unreadable document\n'],
+    ['the polling loop of a step', 'references/platform/steps.md', 'steps status "$exec_id"', 'Execution: exec_abc123\nUnreadable document\n'],
+    ['the polling loop of REST', 'references/setup/rest.md', 'convert-async/status/$ID', 'Conversion: conv_abc123\nUnreadable document\n'],
   ]) {
     it(`${name} stops when the document fails`, async () => {
       const [example] = examples.filter((candidate) => candidate.name.startsWith(file) && candidate.code.includes(text))
@@ -266,6 +267,30 @@ exec "$(PATH="\${PATH#*:}" command -v curl)" -sS --noproxy '*' --fail-with-body 
     assert.equal(code, 0)
     assert.match(stdout, /"document_type"/)
   })
+
+  it('an example that does not end fails', async () => {
+    const {code} = await run({code: 'sleep 30 | cat; true', language: 'bash'}, 'SUCCESS', 1)
+    assert.notEqual(code, 0)
+  })
+
+  const batches = examples.filter(({code, language}) => ['bash', 'python', 'typescript'].includes(language) && /documents\/\*|"documents"/.test(code) && /convert/.test(code))
+  it('finds the batch examples', () => assert.equal(batches.length, 5, batches.map(({name}) => name).join()))
+
+  for (const batch of batches) {
+    it(`${batch.name} reports every document that ends in ERROR`, async () => {
+      const {stderr} = await run(batch, 'ERROR')
+      for (const name of ['a', 'b']) assert.match(stderr, new RegExp(`Failed: documents/${name}\\.pdf`))
+    })
+
+    it(`${batch.name} goes on if the status of a document cannot be read`, async () => {
+      const api = `STATUS_DOWN ${batch.name}`
+      apis[api] = await startApi('STATUS_DOWN')
+      const {converted, stderr} = await run(batch, api)
+      assert.equal(stderr.match(/^Failed: documents\/[ab]\.pdf/gm)?.length, 1, stderr)
+      assert.match(stderr, /conv_down/)
+      if (batch.language !== 'bash') assert.equal(converted.length, 1)
+    })
+  }
 
   it('the check of a failed conversion reports it', async () => {
     const [example] = examples.filter(({code}) => code.includes('2> error.json'))

@@ -21,7 +21,7 @@ Every `docutray` command, subcommand, flag, and argument shown in `skills/docutr
 
 #### Scenario: Failed documents and exit codes
 - **WHEN** the skill explains the exit codes of `convert --async`, `identify --async` or `steps run`
-- **THEN** it SHALL say that CLI 0.9.0 and earlier exit with `0` when the document ends in `ERROR`, and every polling loop in the skill SHALL stop on `ERROR`
+- **THEN** it SHALL say that CLI 0.9.0 and earlier exit with `0` when the document ends in `ERROR`, every batch example SHALL report those documents and go on with the others, and every polling loop SHALL show the ID and stop on `ERROR`
 
 #### Scenario: Retries can be billed
 - **WHEN** the skill explains timeouts and retries
