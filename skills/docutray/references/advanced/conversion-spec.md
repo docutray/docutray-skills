@@ -4,7 +4,7 @@ A document type can carry a **conversion spec**: the mapping from the JSON that 
 
 The two are independent — a type can have a schema and no spec (it just doesn't export to a fixed sheet layout), and changing one does not change the other.
 
-Checked with CLI 0.9.0, Node SDK 0.5.0 and Python SDK 0.6.0: this repository's tests run the examples against a simulated API. After a write, `docutray types get` shows whether the spec was stored.
+Checked with CLI 0.10.0, Node SDK 0.6.0 and Python SDK 0.7.0: this repository's tests run the examples against a simulated API. After a write, `docutray types get` shows whether the spec was stored.
 
 ## The two shapes
 

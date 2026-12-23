@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-23
+
+### Changed
+
+- The examples are checked with the current clients: CLI 0.10.0, Node SDK 0.6.0 and Python SDK 0.7.0. These versions no longer send a document again after a timeout, a lost connection or a `500`, `502` or `504`, and the skill recommends upgrading. The notes about earlier versions stay.
+- The skill names `QuotaExceededError` (Node SDK 0.6.0, Python SDK 0.7.0), the error of the monthly page quota, and says from which version the Node SDK detects the type of a `Buffer`.
+
 ## [1.7.0] - 2026-12-23
 
 ### Added

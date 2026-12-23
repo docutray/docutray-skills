@@ -2,7 +2,7 @@
 
 Manage document types (extraction schemas) — the templates DocuTray uses when converting documents. This file covers read-only operations (`list`, `get`, `export`); rule operations are in [Validation rules](../advanced/validation-rules.md); for `create` / `update`, see `references/advanced/custom-types-workflow.md`.
 
-Checked with CLI 0.9.0, Node SDK 0.5.0 and Python SDK 0.6.0: this repository's tests run the examples against a simulated API. Run `docutray types <subcommand> --help` to see your version's flags.
+Checked with CLI 0.10.0, Node SDK 0.6.0 and Python SDK 0.7.0: this repository's tests run the examples against a simulated API. Run `docutray types <subcommand> --help` to see your version's flags.
 
 ## Subcommands
 

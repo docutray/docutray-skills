@@ -1,6 +1,6 @@
 # CLI setup — detailed reference
 
-Checked with CLI 0.9.0, Node SDK 0.5.0 and Python SDK 0.6.0: this repository's tests run the examples against a simulated API. Run `docutray <command> --help` to see your version's flags.
+Checked with CLI 0.10.0, Node SDK 0.6.0 and Python SDK 0.7.0: this repository's tests run the examples against a simulated API. Run `docutray <command> --help` to see your version's flags.
 
 ## Installation
 

@@ -14,7 +14,7 @@ description: >-
   task involves docutray, document conversion, document-type identification,
   splitting a bundle or multi-document file, or extraction schemas.
 metadata:
-  version: "1.7.0"
+  version: "1.7.1"
 ---
 
 # DocuTray
@@ -151,7 +151,7 @@ docutray convert invoice.pdf -t electronic_invoice \
 **Before you automate it:**
 
 - **Never resend a document after a timeout.** The work goes on and is billed; sending it again can be billed again. With `--async`, resume with `docutray convert status <conversion-id>`: the error names the ID. Without `--async` there is no ID.
-- **CLI 0.9.0 and earlier send the document again by themselves**: without `--async` they wait 60 seconds, and then resend it up to 2 times, which can be billed each time. Use `--async` if the document can take more than a minute.
+- **CLI 0.9.0 and earlier send the document again by themselves**: without `--async` they wait 60 seconds, and then resend it up to 2 times, which can be billed each time. Upgrade with `npm i -g @docutray/cli@latest`, or use `--async` if the document can take more than a minute.
 - Exit codes: `0` success, `1` failure (also when the document ends in `ERROR`), `2` unknown flag, with plain text on stderr. **CLI 0.9.0 and earlier exit `0` when `--async` or `steps run` ends in `ERROR`**: check `.status` too.
 - `--webhook-url` has no effect: webhooks are configured per organization in the dashboard.
 
