@@ -1,1 +1,1 @@
-docutray[split]==0.6.0
+docutray[split]==0.7.0

@@ -259,13 +259,14 @@ exec "$(PATH="\${PATH#*:}" command -v curl)" -sS --noproxy '*' --fail-with-body 
     })
   }
 
-  it('identify fails without --types if there is a draft, and works with the published codes', async () => {
-    const {stderr} = await run({code: 'docutray identify document.pdf', language: 'bash'}, 'DRAFT')
-    assert.match(stderr, /acme_draft/)
+  // The simulated API answers 403 if the request includes the draft
+  it('identify works if there is a draft, without --types and with the published codes', async () => {
     const [example] = examples.filter(({code}) => code.includes('identify document.pdf --types "$CODES"'))
-    const {code, stdout} = await run(example, 'DRAFT')
-    assert.equal(code, 0)
-    assert.match(stdout, /"document_type"/)
+    for (const candidate of [{code: 'docutray identify document.pdf', language: 'bash'}, example]) {
+      const {code, stderr, stdout} = await run(candidate, 'DRAFT')
+      assert.equal(code, 0, stderr)
+      assert.match(stdout, /"document_type"/)
+    }
   })
 
   it('an example that does not end fails', async () => {

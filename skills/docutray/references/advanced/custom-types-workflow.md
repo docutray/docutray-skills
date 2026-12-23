@@ -1,6 +1,6 @@
 # Custom document type workflow — detailed reference
 
-This file is the playbook agents follow when guiding a user through creating or modifying a document type. Checked with CLI 0.9.0, Node SDK 0.5.0 and Python SDK 0.6.0: this repository's tests run the examples against a simulated API. Run `docutray types create --help` / `docutray types update --help` to see your version's flags.
+This file is the playbook agents follow when guiding a user through creating or modifying a document type. Checked with CLI 0.10.0, Node SDK 0.6.0 and Python SDK 0.7.0: this repository's tests run the examples against a simulated API. Run `docutray types create --help` / `docutray types update --help` to see your version's flags.
 
 ## Decision tree
 

@@ -1,6 +1,6 @@
 # Node SDK Setup — Detailed Reference
 
-Checked with CLI 0.9.0, Node SDK 0.5.0 and Python SDK 0.6.0: this repository's tests run the examples against a simulated API.
+Checked with CLI 0.10.0, Node SDK 0.6.0 and Python SDK 0.7.0: this repository's tests run the examples against a simulated API.
 
 ## Installation
 
@@ -129,7 +129,7 @@ try {
     // 429 — too many requests
     console.error(`Rate limited. Retry after ${error.retryAfter}s`);
   } else if (error instanceof APIError) {
-    // Other API errors: 402 (monthly quota used up), 422, 500…
+    // Other API errors: 402 (monthly quota used up, `QuotaExceededError` from 0.6.0), 422, 500…
     console.error(`API error ${error.statusCode}: ${error.message}`);
   }
 }
@@ -149,7 +149,7 @@ const result = await client.convert.run({
 console.log(result.data);
 ```
 
-Provide exactly one source: `file`, `url`, or `base64`. Optional: `contentType`, `filename`, `documentMetadata`. Pass `filename` with a `Buffer` that is not a PDF: up to 0.5.0 the SDK takes the type of the file from the name.
+Provide exactly one source: `file`, `url`, or `base64`. Optional: `contentType`, `filename`, `documentMetadata`. The SDK detects the type of a `Buffer` from its first bytes. Up to 0.5.0 it takes it from the name: pass `filename` if the file is not a PDF.
 
 ### Convert Asynchronously
 

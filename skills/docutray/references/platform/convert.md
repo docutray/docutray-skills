@@ -1,6 +1,6 @@
 # Convert — detailed reference
 
-Checked with CLI 0.9.0, Node SDK 0.5.0 and Python SDK 0.6.0: this repository's tests run the examples against a simulated API. Run `docutray convert --help` to see your version's flags.
+Checked with CLI 0.10.0, Node SDK 0.6.0 and Python SDK 0.7.0: this repository's tests run the examples against a simulated API. Run `docutray convert --help` to see your version's flags.
 
 ## CLI usage
 
@@ -103,7 +103,7 @@ fi
 
 The CLI and the SDKs send a document again by themselves only if it is certain that the server did not start working on it: they could not connect, or the API answered `429` or `503`. They never do it after a timeout, a lost connection or a `500`, `502` or `504`, and neither should your code. A `402` means that the monthly page quota is used up: retrying does not help.
 
-> **CLI 0.9.0, Node SDK 0.5.0, Python SDK 0.6.0 and earlier behave differently:** synchronous calls wait 60 seconds, and after a timeout or a `5xx` error they send the document again up to 2 times, which can be billed each time. With those versions use the asynchronous route for any document that can take more than a minute, or disable the retries in the SDK client (`maxRetries: 0`, `max_retries=0`).
+> **CLI 0.9.0, Node SDK 0.5.0, Python SDK 0.6.0 and earlier behave differently:** synchronous calls wait 60 seconds, and after a timeout or a `5xx` error they send the document again up to 2 times, which can be billed each time. Upgrade if you can. With those versions use the asynchronous route for any document that can take more than a minute, or disable the retries in the SDK client (`maxRetries: 0`, `max_retries=0`).
 
 ## Conversion status and validation (CLI 0.6.0+)
 

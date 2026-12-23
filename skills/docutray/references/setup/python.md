@@ -1,6 +1,6 @@
 # Python SDK Setup — Detailed Reference
 
-Checked with CLI 0.9.0, Node SDK 0.5.0 and Python SDK 0.6.0: this repository's tests run the examples against a simulated API.
+Checked with CLI 0.10.0, Node SDK 0.6.0 and Python SDK 0.7.0: this repository's tests run the examples against a simulated API.
 
 ## Installation
 
@@ -122,7 +122,7 @@ except RateLimitError as e:
     # 429 — too many requests
     print(f"Rate limited. Retry after {e.retry_after}s")
 except APIError as e:
-    # Other API errors: 402 (monthly quota used up), 422, 500…
+    # Other API errors: 402 (monthly quota used up, `QuotaExceededError` from 0.7.0), 422, 500…
     print(f"API error {e.status_code}: {e.message}")
 ```
 
