@@ -190,14 +190,14 @@ REST (`Authorization: Bearer $DOCUTRAY_API_KEY`):
 
 | Operation | Request |
 |---|---|
-| Read | `GET /api/document-types/{id-or-code}` → stored `dslRules` |
-| Test stored rules | `POST /api/document-types/{id}/validate` with the extracted object as the entire JSON body |
-| Dry-run override | Same endpoint, body `{"data":{"total":10},"dslRules":"field.total greaterThan 0"}` |
-| Fix `today` | Add `?referenceDate=YYYY-MM-DD` to the validate URL (invalid dates → `400`) |
+| Read | `GET /api/document-types/{id}` → stored `dslRules` |
+| Test stored rules | `POST /api/document-types/{id}/validate?dryRun=false` with the extracted object as the entire JSON body |
+| Dry-run override | Same endpoint with `?dryRun=true`, body `{"data":{"total":10},"dslRules":"field.total greaterThan 0"}` |
+| Fix `today` | Add `referenceDate=YYYY-MM-DD` to the query of the validate URL (invalid dates → `400`) |
 | Replace | `PUT /api/document-types/{id}` with `{"dslRules":"field.total greaterThan 0"}` |
 | Clear | Same PUT with `{"dslRules":null}` |
 
-The `{data, dslRules}` envelope is reserved for dry-runs; if the document itself has both root keys, send it inside an explicit override envelope. API/MCP accept empty text or null to disable DSL; the CLI instead requires `--clear` for persistence and rejects empty `--rules`. Read back after saving.
+Always send `dryRun`: without it, the API guesses the mode from the shape of the body, which is deprecated and misreads a document whose root keys are `data` and `dslRules`. API/MCP accept empty text or null to disable DSL; the CLI instead requires `--clear` for persistence and rejects empty `--rules`. Read back after saving.
 
 ## Read results correctly
 

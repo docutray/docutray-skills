@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-23
+
+### Added
+
+- `tests/` runs every Bash, Python and TypeScript example of the skill with the published CLI and SDKs, against a simulated API. It also checks flags, JSON, links and types, and fails if an example connects anywhere else.
+- Exit codes, timeouts, retries and billing: what the clients send again, and what can be billed twice. CLI 0.9.0 and earlier exit with 0 when `convert --async`, `identify --async` or `steps run` ends in `ERROR`.
+- Drafts cannot be used to convert or identify. With CLI 0.9.0 and earlier, one draft makes `docutray identify` without `--types` fail with 403: the skill shows how to pass the published codes.
+
+### Fixed
+
+- Batch examples report the documents that end in `ERROR`, also with CLI 0.9.0, and one slow document no longer stops a batch of the SDKs. Polling loops print the ID first, to resume if they stop.
+- Response fields, states and exit codes match the CLI, the SDKs and the API. `references/platform/steps.md` is rewritten: a step has no progress, and its polling loop ends when the document fails.
+- Document type codes use underscores: the API rejects hyphens. After `types create`, the examples read the real code from the response. A code that already exists fails with 409, not 500.
+- REST examples use the field names that the API reads: `document_type_code`, `image_url`, `image_base64` and `document_type_code_options`.
+- Only the CLI reads `DOCUTRAY_BASE_URL`. The SDKs take `baseURL` (Node) or `base_url` (Python); the skill said that they read the variable, so requests meant for another URL went to production.
+- The skill does not recommend `--webhook-url`, which has no effect.
+
 ## [1.6.0] - 2026-12-04
 
 ### Changed

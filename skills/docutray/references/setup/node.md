@@ -1,6 +1,6 @@
 # Node SDK Setup — Detailed Reference
 
-Verified against the `docutray` Node SDK **0.1.5**, installed from npm. Snippets are verified by **installing the package and probing the documented call paths**, not by reading the SDK source or its README (the README is known to disagree with the source on `steps.runAsync`).
+Checked with CLI 0.9.0, Node SDK 0.5.0 and Python SDK 0.6.0: this repository's tests run the examples against a simulated API.
 
 ## Installation
 
@@ -29,15 +29,12 @@ import { DocuTray } from "docutray";
 const client = new DocuTray();
 
 // Explicit API key
-const client = new DocuTray({ apiKey: "dt_live_your_key_here" });
+const withKey = new DocuTray({ apiKey: "<your-api-key>" });
 
-// Custom base URL (staging)
-const client = new DocuTray({ baseUrl: "https://staging.docutray.com" });
-
-// Combined options
-const client = new DocuTray({
-  apiKey: "dt_live_your_key_here",
-  baseUrl: "https://staging.docutray.com",
+// Another base URL. The option is baseURL, not baseUrl
+const staging = new DocuTray({
+  apiKey: "<your-api-key>",
+  baseURL: "https://staging.docutray.com",
 });
 ```
 
@@ -48,7 +45,7 @@ The SDK resolves the API key in this order:
 1. `apiKey` option passed to `new DocuTray()`
 2. `DOCUTRAY_API_KEY` environment variable
 
-If neither is set, the client throws `AuthenticationError` on the first API call.
+If neither is set, `new DocuTray()` throws an error.
 
 ## Verification
 
@@ -76,7 +73,7 @@ import { readFileSync } from "node:fs";
 import {
   DocuTray,
   Page,
-  ConversionStatus,
+  ConversionResult,
   DocumentType,
   // Export-mapping types (docutray@0.1.5+)
   ConversionSpec,
@@ -91,20 +88,22 @@ const client = new DocuTray();
 
 // Fully typed responses
 const page: Page<DocumentType> = await client.documentTypes.list();
-const result: ConversionStatus = await client.convert.run({
+const result: ConversionResult = await client.convert.run({
   file: readFileSync("invoice.pdf"),
   documentTypeCode: "invoice",
 });
-console.log(result.data);   // extracted fields, or null on failure
+console.log(result.data);   // extracted fields
 ```
 
 ## Error Handling
 
 ```typescript
-import { DocuTray } from "docutray";
+import { readFileSync } from "node:fs";
 import {
+  DocuTray,
   AuthenticationError,
-  NotFoundError,
+  APITimeoutError,
+  PermissionDeniedError,
   RateLimitError,
   APIError,
 } from "docutray";
@@ -120,14 +119,17 @@ try {
   if (error instanceof AuthenticationError) {
     // 401 — invalid or missing API key
     console.error("Check your DOCUTRAY_API_KEY");
-  } else if (error instanceof NotFoundError) {
-    // 404 — document type not found
-    console.error("Document type does not exist");
+  } else if (error instanceof PermissionDeniedError) {
+    // 403 — the document type does not exist or your organization cannot use it
+    console.error("Check the document type code");
+  } else if (error instanceof APITimeoutError) {
+    // Do not send the document again: the server may still be processing it
+    console.error("Timed out. Use runAsync() for long documents");
   } else if (error instanceof RateLimitError) {
     // 429 — too many requests
     console.error(`Rate limited. Retry after ${error.retryAfter}s`);
   } else if (error instanceof APIError) {
-    // Other API errors (500, etc.)
+    // Other API errors: 402 (monthly quota used up), 422, 500…
     console.error(`API error ${error.statusCode}: ${error.message}`);
   }
 }
@@ -147,21 +149,22 @@ const result = await client.convert.run({
 console.log(result.data);
 ```
 
-Provide exactly one source: `file`, `url`, or `base64`. Optional: `contentType`, `filename`, `documentMetadata`, `webhookUrl`.
+Provide exactly one source: `file`, `url`, or `base64`. Optional: `contentType`, `filename`, `documentMetadata`. Pass `filename` with a `Buffer` that is not a PDF: up to 0.5.0 the SDK takes the type of the file from the name.
 
 ### Convert Asynchronously
 
-`runAsync()` returns immediately with a status object carrying a `wait()` method that polls to completion:
+The best option for documents of many pages. `runAsync()` returns at once with an ID and a `wait()` method, which polls for up to 5 minutes by default. A timeout does not cancel the conversion or avoid its cost: resume with the ID, do not send the document again. See [Timeouts, retries and billing](../platform/convert.md#timeouts-retries-and-billing).
 
 ```typescript
 const status = await client.convert.runAsync({
   url: "https://example.com/invoice.pdf",
   documentTypeCode: "invoice",
 });
-const result = await status.wait({ onStatus: (s) => console.log(s.status) });
+const result = await status.wait({ onStatus: (s) => console.log(s.status), timeout: 900_000 }); // ms
+if (result.status === "ERROR") throw new Error(result.error ?? "conversion failed");
 console.log(result.data);
 
-// Or poll manually
+// Read the status once, for example after a timeout
 const current = await client.convert.getStatus(status.conversion_id);
 ```
 
@@ -175,7 +178,7 @@ for (const t of page.data) {
 
 // Search, or walk every page
 const filtered = await client.documentTypes.list({ search: "invoice" });
-for await (const t of client.documentTypes.list().autoPagingIter()) {
+for await (const t of (await client.documentTypes.list()).autoPagingIter()) {
   console.log(t.codeType);
 }
 ```
@@ -213,9 +216,10 @@ On create/update params: omit `conversionSpec` to leave it unchanged, or pass `n
 
 | Variable | Description |
 |----------|-------------|
-| `DOCUTRAY_API_KEY` | API key (starts with `dt_live_`) |
-| `DOCUTRAY_BASE_URL` | Override base URL (default: `https://app.docutray.com`) |
+| `DOCUTRAY_API_KEY` | API key |
+
+Only the CLI reads `DOCUTRAY_BASE_URL`. In the SDK, pass `new DocuTray({ baseURL: "…" })` (default: `https://app.docutray.com`).
 
 ## Supported File Formats
 
-JPEG, PNG, GIF, BMP, WebP, PDF — max 100MB per file.
+JPEG, PNG, GIF, BMP, WebP, TIFF, PDF — max 100MB per file.

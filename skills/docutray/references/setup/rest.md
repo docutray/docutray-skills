@@ -2,9 +2,9 @@
 
 DocuTray's REST API is what the CLI and SDKs talk to under the hood.
 
-**Verification scope.** Checked against the live API: `GET /api/document-types` (path, `data` envelope, item fields), `GET /api/document-types/{id}` (id-not-code, envelope, full payload including `conversionSpec`), and `POST /api/identify` (`image` part, required candidate list, envelope-free response shape). **Not re-verified:** `POST /api/convert`, the `steps` endpoints, and `GET /api/status` — their shapes below are inherited from earlier documentation; hit the endpoint and inspect before relying on them.
+The `curl` examples run in this repository's tests against a simulated API that rejects unknown fields. The authoritative contract is the [API reference](https://docs.docutray.com/docs/api).
 
-**Envelopes are not uniform.** Document-type reads wrap the object in `data`; `identify` returns its fields at the top level. Don't generalize one endpoint's envelope to another.
+**Envelopes are not uniform.** Document-type endpoints wrap the object in `data`. `convert` returns the extracted data in `data`, next to `validation`. `identify` and every status endpoint return their fields at the top level. Don't generalize one endpoint's envelope to another.
 
 ## Base URL
 
@@ -18,7 +18,7 @@ DocuTray's REST API is what the CLI and SDKs talk to under the hood.
 Include the API key as a Bearer token in every request:
 
 ```
-Authorization: Bearer dt_live_your_key_here
+Authorization: Bearer <your-api-key>
 ```
 
 ## Verification
@@ -71,7 +71,7 @@ The identifier field is `codeType` (not `code`). Use it as `--types <codeType>` 
 GET /api/document-types/{id}
 ```
 
-> **This endpoint takes the internal `id`, not the `codeType`.** Passing a code returns `404` — verified against the live API. The CLI accepts a code because it resolves code→id for you; over REST, get the `id` from the list endpoint first.
+> **This endpoint takes the internal `id`, not the `codeType`.** Passing a code returns `404`. The CLI accepts a code because it resolves code→id for you; over REST, get the `id` from the list endpoint first.
 
 **Response** — the full type definition, wrapped in a `data` envelope:
 
@@ -112,10 +112,13 @@ Content-Type: multipart/form-data
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `image` | binary | Yes | Document file (JPEG, PNG, GIF, BMP, WebP, PDF) |
-| `document_type` | string | Yes | Code of the document type to extract with |
+| `image` | binary | Yes | Document file (JPEG, PNG, GIF, BMP, WebP, TIFF, PDF) |
+| `document_type_code` | string | Yes | Code of the document type to extract with |
+| `document_metadata` | string | No | JSON object with flat values |
 
-> **The file part is named `image`, not `file`.** Confirmed from the live `identify` endpoint's rejection of a `file` part and from the SDKs, which upload every document under the same `image` field. The `convert` endpoint itself was **not** separately re-run — if a request fails validation here, check the part name first.
+> **The file part is named `image`, not `file`**, also for PDFs.
+
+To send a URL, use `Content-Type: application/json` with `image_url` and `document_type_code`. For base64, use `image_base64` and `image_content_type`.
 
 **Example:**
 
@@ -123,7 +126,7 @@ Content-Type: multipart/form-data
 curl -X POST \
   -H "Authorization: Bearer $DOCUTRAY_API_KEY" \
   -F "image=@invoice.pdf" \
-  -F "document_type=invoice" \
+  -F "document_type_code=invoice" \
   https://app.docutray.com/api/convert
 ```
 
@@ -139,9 +142,42 @@ curl -X POST \
     "detalle": [
       { "nombre": "Servicio", "cantidad": "1", "precio_total": 1500.00 }
     ]
-  }
+  },
+  "validation": { "valid": true, "errors": [], "warnings": [] }
 }
 ```
+
+This request can take minutes. Give your HTTP client a read timeout of 10 minutes, or use the asynchronous route below.
+
+### Convert asynchronously
+
+```
+POST /api/convert-async
+GET /api/convert-async/status/{conversion_id}
+```
+
+The first request takes the same fields and returns `conversion_id` and `status` at the top level. It is the best option for documents of many pages, and the only one for types in `multi_prompt` mode that the synchronous route rejects with `400`.
+
+```bash
+ID=$(curl -s --fail-with-body \
+  -H "Authorization: Bearer $DOCUTRAY_API_KEY" \
+  -F "image=@invoice.pdf" \
+  -F "document_type_code=invoice" \
+  https://app.docutray.com/api/convert-async | jq -re '.conversion_id') || exit 1
+echo "Conversion: $ID" >&2 # to resume if the loop stops
+
+while true; do
+  RESULT=$(curl -s --fail-with-body -H "Authorization: Bearer $DOCUTRAY_API_KEY" \
+    "https://app.docutray.com/api/convert-async/status/$ID") || exit 1
+  case "$(jq -r '.status' <<< "$RESULT")" in
+    SUCCESS) jq '.data' <<< "$RESULT"; break ;;
+    ERROR) jq -r '.error' <<< "$RESULT" >&2; exit 1 ;;
+    *) sleep 3 ;; # ENQUEUED or PROCESSING
+  esac
+done
+```
+
+`identify-async`, `steps-async` and `split-async` work the same way: see `../platform/`.
 
 ### Identify document
 
@@ -154,12 +190,12 @@ Content-Type: multipart/form-data
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `image` | binary | Yes | Document file to identify (JPEG, PNG, GIF, BMP, WebP, PDF) |
-| `document_type_code_options` | string | Yes in practice | JSON-encoded array of candidate `codeType` values, e.g. `["factura","oc"]` |
+| `image` | binary | Yes | Document file to identify (JPEG, PNG, GIF, BMP, WebP, TIFF, PDF) |
+| `document_type_code_options` | string | Yes | JSON-encoded array of candidate `codeType` values, e.g. `["factura","oc"]` |
 
 > **The file part is named `image`, not `file`** — even for PDFs. A part named `file` is rejected with `{"message":"Validation error","errors":["Image file is required"]}`.
 >
-> **A candidate list is required in practice**, mirroring the CLI's `--types`: without `document_type_code_options` the API returns a validation error.
+> **The candidate list is required.** Only the CLI fills it in, with the types of your organization, when you omit `--types`.
 
 **Example:**
 
@@ -171,7 +207,7 @@ curl -X POST \
   https://app.docutray.com/api/identify
 ```
 
-**Response** — verified against the live API. **No `data` envelope**, and `document_type` is an *object*, not a string:
+**Response** — **No `data` envelope**, and `document_type` is an *object*, not a string:
 
 ```json
 {
@@ -190,59 +226,41 @@ curl -X POST \
 
 This is byte-for-byte the shape `docutray identify --json` prints — unlike the document-type endpoints, `identify` has no envelope for the CLI to unwrap. See `../platform/identify.md`.
 
-### Check status
+There is no endpoint to check the status of a key: list the document types with `limit=1`.
 
-```
-GET /api/status
-```
+## Errors
 
-**Response:**
+Branch on the HTTP status. The body has the reason in `message` or in `error`, both text; validation errors also have an `errors` list:
 
 ```json
-{
-  "data": {
-    "authenticated": true,
-    "plan": "pro",
-    "usage": { "documents": 150, "limit": 10000 }
-  }
-}
+{ "message": "Validation error", "errors": ["Image file is required"] }
 ```
-
-## Response format
-
-All successful responses include a top-level `data` field. For `convert`, `data` holds the schema-driven extraction directly (no `fields` envelope). Branch on HTTP status, not on a `success` boolean.
-
-**Errors** use the same envelope with HTTP 4xx/5xx and an `error` object:
 
 ```json
-{
-  "error": {
-    "code": "INVALID_API_KEY",
-    "message": "The provided API key is invalid"
-  }
-}
+{ "error": "Monthly page quota exceeded", "quota": 1000, "used": 1000, "resetDate": "2026-02-01T00:00:00.000Z" }
 ```
 
-## Error Codes
+| HTTP Status | Description | Send again? |
+|---|---|---|
+| 400 | Invalid field, nested metadata with a file, or a type that needs the asynchronous route | No |
+| 401 | Missing or invalid API key | No |
+| 402 | The monthly page quota does not cover the document. Nothing was processed | No, until `resetDate` |
+| 403 | The document type does not exist or your organization cannot use it | No |
+| 404 | Unknown ID, or the URL of the document answered 404 | No |
+| 408 | The URL of the document took too long to download | Check the URL first |
+| 409 | On create: a document type with that code already exists | No |
+| 413 | File over 100 MB | No |
+| 415 | Unsupported format | No |
+| 422 | Password-protected or unreadable PDF, or a result too long for the model (nothing is saved) | No: the same file fails again |
+| 429 | Too many requests | Yes, after the seconds in `Retry-After` |
+| 503 | Not available for now | Yes, after a pause |
+| 500, 502, 504, timeout or lost connection | The server may have processed the document, or be doing it | **Not automatically**: it can be billed again |
 
-| HTTP Status | Error Code | Description |
-|-------------|-----------|-------------|
-| 400 | `INVALID_REQUEST` | Malformed request or missing required fields |
-| 401 | `INVALID_API_KEY` | Missing or invalid API key |
-| 403 | `FORBIDDEN` | Key lacks permissions for this operation |
-| 404 | `NOT_FOUND` | Document type or resource not found |
-| 413 | `FILE_TOO_LARGE` | File exceeds 100MB limit |
-| 415 | `UNSUPPORTED_FORMAT` | File format not supported |
-| 429 | `RATE_LIMITED` | Too many requests — check `Retry-After` header |
-| 500 | `INTERNAL_ERROR` | Server error — retry with exponential backoff |
-
-## Rate Limiting
-
-When rate limited (429), the response includes a `Retry-After` header with the number of seconds to wait.
+GET requests can always be repeated. See [Timeouts, retries and billing](../platform/convert.md#timeouts-retries-and-billing).
 
 ## Supported File Formats
 
-JPEG, PNG, GIF, BMP, WebP, PDF — max 100MB per file.
+JPEG, PNG, GIF, BMP, WebP, TIFF, PDF — max 100MB per file.
 
 ## Examples in Other Languages
 

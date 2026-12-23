@@ -1,6 +1,6 @@
 # Custom document type workflow — detailed reference
 
-This file is the playbook agents follow when guiding a user through creating or modifying a document type. CLI commands are documented against `@docutray/cli/0.4.0` — run `docutray types create --help` / `docutray types update --help` to confirm.
+This file is the playbook agents follow when guiding a user through creating or modifying a document type. Checked with CLI 0.9.0, Node SDK 0.5.0 and Python SDK 0.6.0: this repository's tests run the examples against a simulated API. Run `docutray types create --help` / `docutray types update --help` to see your version's flags.
 
 ## Decision tree
 
@@ -8,7 +8,7 @@ This file is the playbook agents follow when guiding a user through creating or 
 User wants to extract data from a document
 │
 ├─ Run: docutray types list --search "<keywords>"
-├─ Run: docutray identify <file>
+├─ Run: docutray identify <file> --types <candidates>
 │
 ├─ Match found (confidence >= 0.9)?
 │  ├─ YES → Use existing: docutray convert <file> -t <code>
@@ -38,8 +38,8 @@ The principle: **gather information in stages, not all at once.** It prevents ov
 1. **Read the document with your own file/vision tool.** Most coding agents (Claude Code, Cursor, Codex) can open PDFs and images directly — use that native capability to inspect the sample's layout, fields, and any tables. Do **not** rely on `docutray convert`/`identify` to "see" the document for schema design; read it yourself.
 2. Check for an existing matching type while you're at it:
    ```bash
-   docutray types list --search "<document keywords>"
-   docutray identify sample-document.pdf --types <candidate-codes>
+   docutray types list --search "purchase order"
+   docutray identify sample-document.pdf --types invoice,receipt
    ```
 
 **Gather (from reading + a short confirmation):**
@@ -56,7 +56,7 @@ The principle: **gather information in stages, not all at once.** It prevents ov
 
 **Gather:**
 - Name: human-readable (e.g. "Acme Purchase Order")
-- Code: kebab-case or snake_case identifier (lowercase, numbers, underscores; e.g. `acme-purchase-order`)
+- Code: snake_case identifier (lowercase letters, digits and underscores only, no hyphens; e.g. `acme_purchase_order`)
 - Description: one sentence
 
 The code must be unique and lowercase; the agent suggests one based on the name when the user doesn't provide one.
@@ -137,7 +137,7 @@ The agent presents:
 ```bash
 docutray types create \
   --name "Purchase Order" \
-  --code acme-purchase-order \
+  --code purchase_order \
   --description "Standard Acme purchase order" \
   --schema po_schema.json \
   --prompt-hints "Dates DD/MM/YYYY; comma is decimal separator (1.234,56)." \
@@ -145,33 +145,28 @@ docutray types create \
   --publish
 ```
 
+> **The code you pass is not always the code you get.** The API adds your organization's prefix if it is missing: `--code purchase_order` in an org named *Acme* is stored as `acme_purchase_order`, and `purchase_order` is not found. Public catalog types (`factura`, `bl`, …) carry no prefix. **Take the real code from the response:**
+
 ```bash
-docutray convert sample-po.pdf -t acme-purchase-order
+CODE=$(docutray types create --name "Purchase Order" --code purchase_order \
+  --description "Standard purchase order" --schema schema.json --publish \
+  | jq -ers '.[0].codeType') || exit 1
+docutray convert sample-po.pdf -t "$CODE"
 ```
 
-> **The code you pass is not always the code you get.** For org-owned types the API namespaces `--code` with an organization prefix — passing `--code acme-purchase-order` in an org named *Acme* yields a stored `codeType` like `acme_acme-purchase-order`, and the un-prefixed code does **not** resolve (`Document type "acme-purchase-order" not found`). Public catalog types (`factura`, `bl`, …) carry no prefix.
->
-> **Always take the real code from the create response** instead of reusing what you passed:
->
-> ```bash
-> CODE=$(docutray types create --name "…" --code acme-purchase-order \
->   --description "…" --schema schema.json --json | jq -r '.codeType' | head -1)
-> docutray convert sample-po.pdf -t "$CODE"
-> ```
->
-> The `| head -1` is deliberate: `types create` output is **not reliably a single JSON object** — it has been observed emitting two, the second with `isDraft` and `status` nulled. Take the first and don't assume a lone document.
+> `jq -s '.[0]'` is needed up to CLI 0.9.0, which prints two JSON documents; later versions print one, and the command works with both.
 
-> **A code that already exists fails with a bare `500`.** Re-running a create with a taken code returns `{"error":"Error processing request","status":500}` — no conflict status, and nothing naming the code as the cause. Before concluding the API is down, check whether the type already exists: `docutray types list --search <name>`.
+> **A draft cannot be used to convert.** Types are created as drafts unless you pass `--publish`.
+
+> **A code that already exists fails with `409`.** Find the type with `docutray types list --search <name>` and update it, or choose another code. Older API deployments answer a generic `500`.
 
 The agent reviews the output with the user and iterates the schema if needed.
 
 ## `types create` — full flag reference
 
-From `docutray types create --help` (`@docutray/cli/0.4.0`).
-
 | Flag | Required | Description |
 |---|---|---|
-| `--code=<value>` | yes | Requested code (lowercase, numbers, underscores or hyphens). **Org-owned types get an organization prefix** — read the real `codeType` from the response |
+| `--code=<value>` | yes | Requested code (lowercase letters, digits and underscores). **Org-owned types get an organization prefix** — read the real `codeType` from the response |
 | `--description=<value>` | yes | One-sentence description |
 | `--name=<value>` | yes | Human-readable name |
 | `--schema=<value>` | yes | JSON Schema as a file path **or** inline JSON string. Given a full `types export` payload, its embedded `conversionSpec` is carried over too |
@@ -220,7 +215,7 @@ See `conversion-spec.md` for the spec format and `jsonPath` authoring.
 
 ## Modifying types — `types update`
 
-From `docutray types update --help` (`@docutray/cli/0.4.0`). The `code` is positional and cannot be changed; everything else is optional, but at least one updatable field is required.
+The `code` is positional and cannot be changed; everything else is optional, but at least one updatable field is required.
 
 | Flag | Description |
 |---|---|
@@ -246,30 +241,30 @@ Either conversion-spec flag on its own satisfies the "at least one field to upda
 
 ```bash
 # 1. Inspect current state
-docutray types get acme-purchase-order
+docutray types get acme_purchase_order
 
 # 2. Export the schema for editing
-docutray types export acme-purchase-order -o current_schema.json
+docutray types export acme_purchase_order -o current_schema.json
 
 # 3. Edit current_schema.json, then update
-docutray types update acme-purchase-order --schema current_schema.json
+docutray types update acme_purchase_order --schema current_schema.json
 
 # 4. (Optional) tweak hints separately
-docutray types update acme-purchase-order \
+docutray types update acme_purchase_order \
   --prompt-hints "Updated: dates are now in YYYY-MM-DD format."
 
-docutray types update acme-purchase-order \
+docutray types update acme_purchase_order \
   --identify-hints "Acme PO v2 — new logo format."
 
 # 5. (Optional) change the export spec — pick ONE of these, they undo each other
-docutray types update acme-purchase-order --conversion-spec spec.json   # replace it
-# docutray types update acme-purchase-order --no-conversion-spec        # or clear it
+docutray types update acme_purchase_order --conversion-spec spec.json   # replace it
+# docutray types update acme_purchase_order --no-conversion-spec        # or clear it
 
 # 6. Publish a draft
-docutray types update acme-purchase-order --publish
+docutray types update acme_purchase_order --publish
 
 # 7. Test
-docutray convert sample-po.pdf -t acme-purchase-order
+docutray convert sample-po.pdf -t acme_purchase_order
 ```
 
 Compare the new output against the previous version to verify improvements before re-publishing.
@@ -277,7 +272,7 @@ Compare the new output against the previous version to verify improvements befor
 If you changed the export spec, confirm it stored — an API deployment predating `conversionSpec` support accepts and discards the field without error:
 
 ```bash
-docutray types get acme-purchase-order    # → anything other than "(none)"
+docutray types get acme_purchase_order    # → anything other than "(none)"
 ```
 
 ## Multi-document files
@@ -294,11 +289,11 @@ docutray types get acme-purchase-order    # → anything other than "(none)"
 
 ```bash
 # Which documents does the file hold, and where? (candidates: the types you expect)
-docutray split bundle.pdf --types shipping-invoice,shipping-packing-slip --json \
+docutray split bundle.pdf --types shipping_invoice,shipping_packing_slip --json \
   | jq '.segments[] | {index, code: .document_type.code, pages, confidence: .document_type.confidence_level}'
 
 # With the types in place, extract every document of the bundle
-docutray split bundle.pdf -t shipping-invoice,shipping-packing-slip --extract --json > bundle.json
+docutray split bundle.pdf -t shipping_invoice,shipping_packing_slip --extract --json > bundle.json
 ```
 
 - **Several kinds of document** (invoice + packing slip): one type per kind, each with a schema for a single document. Write `promptHints` about that document alone, not about its position in the bundle (`"Pages 1–2 of the bundle"` stops being true once the segment is cropped).
@@ -322,7 +317,7 @@ A condensed walkthrough showing the progressive flow.
 ```bash
 docutray types list --search "purchase order"
 ```
-No matching types. From the document I see: PO number (top-right, `PO-XXXXX`), vendor name (header), order date and delivery date (under the header), and a line-items table with columns Item code, Description, Quantity, Unit price, Total. I suggest a type **"Purchase Order"** with code `purchase-order` covering those fields. Did I miss anything?
+No matching types. From the document I see: PO number (top-right, `PO-XXXXX`), vendor name (header), order date and delivery date (under the header), and a line-items table with columns Item code, Description, Quantity, Unit price, Total. I suggest a type **"Purchase Order"** with code `purchase_order` covering those fields. Did I miss anything?
 
 **User:** That's all of them.
 
@@ -361,7 +356,7 @@ No matching types. From the document I see: PO number (top-right, `PO-XXXXX`), v
 ```
 
 ```bash
-docutray types create --name "Purchase Order" --code purchase-order \
+docutray types create --name "Purchase Order" --code purchase_order \
   --description "Standard purchase order" \
   --schema po_schema.json \
   --prompt-hints "Dates DD/MM/YYYY; comma is decimal separator (1.234,56)." \
@@ -373,7 +368,7 @@ docutray types create --name "Purchase Order" --code purchase-order \
 
 **Agent:** Created. Testing on your sample:
 ```bash
-docutray convert sample-po.pdf -t purchase-order
+docutray convert sample-po.pdf -t acme_purchase_order   # the codeType of the response
 ```
 
 Then iterate on the schema if any field is missing or wrong.

@@ -75,7 +75,7 @@ Every `docutray` command, subcommand, flag, and argument shown in `skills/docutr
 
 #### Scenario: Convert flags are real
 - **WHEN** the convert section in `SKILL.md` or `references/platform/convert.md` is read
-- **THEN** the documented flags SHALL be a subset of `{-t, --type, --async, --json, --metadata, --timeout, --webhook-url}` plus the positional `SOURCE` argument; `--output` and `--format` SHALL NOT appear on `convert`
+- **THEN** the documented flags SHALL be a subset of `{-t, --type, --async, --json, --metadata, --timeout}` plus the positional `SOURCE` argument; `--output` and `--format` SHALL NOT appear on `convert`, and `--webhook-url` SHALL only be mentioned to say that it has no effect
 
 #### Scenario: Save-to-file uses shell redirection
 - **WHEN** an example shows saving convert output to a file
@@ -84,6 +84,18 @@ Every `docutray` command, subcommand, flag, and argument shown in `skills/docutr
 #### Scenario: Identify flags are real
 - **WHEN** the identify section is read
 - **THEN** the documented flags SHALL be a subset of `{--async, --json, --types}`
+
+#### Scenario: Drafts and identify
+- **WHEN** the skill explains `docutray identify` without `--types`
+- **THEN** it SHALL say that CLI 0.9.0 and earlier fail with `403` if the organization has a draft, and SHALL show how to pass the published codes
+
+#### Scenario: Failed documents and exit codes
+- **WHEN** the skill explains the exit codes of `convert --async`, `identify --async` or `steps run`
+- **THEN** it SHALL say that CLI 0.9.0 and earlier exit with `0` when the document ends in `ERROR`, every batch example SHALL report those documents and go on with the others, and every polling loop SHALL show the ID and stop on `ERROR`
+
+#### Scenario: Retries can be billed
+- **WHEN** the skill explains timeouts and retries
+- **THEN** it SHALL say which client versions send a document again after a timeout or a `5xx`, and that each one can be billed
 
 #### Scenario: Identify response shape is consistent across surfaces
 - **WHEN** an `identify` response is shown anywhere in the skill, whether CLI or REST
@@ -236,7 +248,7 @@ The skill SHALL warn that against a DocuTray API deployment predating `conversio
 
 Every Python and Node SDK snippet in `skills/docutray/SKILL.md` and under `skills/docutray/references/` SHALL be valid against the published `docutray` packages — Node **0.1.5** and Python **0.2.1** or later. A snippet SHALL NOT name a client property, resource method, parameter, exception module, or exported type that the installed package does not provide.
 
-Verification SHALL be by **installing the package and probing the documented call paths**, not by reading the SDK source or its README. The README is not authoritative: the Node README documents `steps.runAsync('id', {...})` while the source takes a single params object carrying `stepId`.
+Verification SHALL be by **running the snippets with the installed package** in the tests of the repository, not by reading the SDK source or its README.
 
 Each reference file containing SDK snippets SHALL state the SDK versions its snippets were verified against.
 
@@ -246,11 +258,15 @@ Each reference file containing SDK snippets SHALL state the SDK versions its sni
 
 #### Scenario: Only real methods are documented
 - **WHEN** an SDK document-type snippet is read
-- **THEN** the method SHALL be one of `list`, `get`, `create`, `update`, `validate`; `export()` SHALL NOT appear, because neither SDK provides it
+- **THEN** the method SHALL be one of `list`, `get`, `create`, `update`, `validate`, or `get_by_code` in Python; `export()` SHALL NOT appear, because neither SDK provides it
 
 #### Scenario: Identifier arguments are correct
 - **WHEN** an SDK snippet fetches a single document type
-- **THEN** it SHALL pass the internal `id` and SHALL note that the `codeType` does not resolve, since only the CLI performs code→id resolution
+- **THEN** it SHALL pass the internal `id` to `get` and SHALL note that a `codeType` does not resolve there; Python's `get_by_code` and the CLI resolve it
+
+#### Scenario: Base URL
+- **WHEN** the skill explains how to use another base URL
+- **THEN** it SHALL say that only the CLI reads `DOCUTRAY_BASE_URL`, and that the SDKs take `baseURL` / `base_url`
 
 #### Scenario: Pagination shape is correct
 - **WHEN** an SDK snippet calls `list()`
@@ -266,7 +282,7 @@ Each reference file containing SDK snippets SHALL state the SDK versions its sni
 
 ### Requirement: REST paths, field names, and envelopes match the live API
 
-Every REST example in `skills/docutray/references/` SHALL use a path, multipart field name, and response envelope confirmed against the live API. Examples SHALL NOT be extrapolated from the CLI's output shape, which differs from the wire format.
+Every REST example in `skills/docutray/references/` SHALL use a path, multipart field name, and response envelope of the live API. Examples SHALL NOT be extrapolated from the CLI's output shape, which differs from the wire format.
 
 #### Scenario: Document-type path is correct
 - **WHEN** a REST example addresses document types
@@ -298,7 +314,7 @@ The skill SHALL state that the API namespaces org-owned document types: the valu
 
 #### Scenario: Create-then-use flows read the real code
 - **WHEN** guidance creates a document type and subsequently references it (`convert -t`, `types get`, `types update`)
-- **THEN** it SHALL obtain the code from the create response (e.g. `--json | jq -r .codeType`) rather than reusing the `--code` argument
+- **THEN** it SHALL obtain the code from the first JSON document of the create response (e.g. `jq -rs '.[0].codeType'`), because CLI 0.9.0 and earlier print two, rather than reusing the `--code` argument
 
 #### Scenario: The 404 symptom is findable
 - **WHEN** the troubleshooting tables are read
@@ -306,7 +322,7 @@ The skill SHALL state that the API namespaces org-owned document types: the valu
 
 #### Scenario: Duplicate code failure is documented
 - **WHEN** guidance covers scripting `types create`
-- **THEN** it SHALL note that reusing an existing code fails with a generic `500 Error processing request` rather than a conflict status, so the error does not identify its own cause
+- **THEN** it SHALL note that reusing an existing code fails with `409`
 
 ### Requirement: OAuth organization choice is documented on the consent screen
 Wherever the skill documents `docutray login --oauth` for users with several organizations, it SHALL say that the organization is chosen on the DocuTray consent screen (CLI ≥ 0.5.0), and SHALL NOT present creating a dashboard API key as the way to pick an organization, only as a fallback for headless setups.
@@ -367,3 +383,18 @@ The skill SHALL explain how to split a file that holds several documents into ty
 #### Scenario: MCP without cropping
 - **WHEN** only the MCP tools are available
 - **THEN** the skill SHALL state that they return segments but do not crop, and how to crop outside MCP
+
+### Requirement: Examples run in the tests
+The repository SHALL run the Bash, Python and TypeScript examples of the skill with published versions of the CLI and the SDKs, on every pull request. The tests SHALL use a simulated API that rejects unknown request fields and document type codes, and SHALL NOT reach any other host or read real credentials.
+
+#### Scenario: An example is wrong
+- **WHEN** an example exits with an error, reads a field that does not exist, uses a flag that does not exist or does not compile
+- **THEN** the tests SHALL fail and name its file and line
+
+#### Scenario: An example reaches another host
+- **WHEN** an example tries to connect outside the machine, even if it catches the error
+- **THEN** the connection SHALL be blocked and the test SHALL fail
+
+#### Scenario: Examples that cannot run
+- **WHEN** an example is not run, such as the installation commands
+- **THEN** the tests SHALL list it explicitly

@@ -2,45 +2,38 @@
 
 Identify the type of a document by analyzing its content, against a candidate set you provide. Returns the best-matching document type plus alternatives ranked by confidence.
 
-Verified against `@docutray/cli/0.3.2` and a real PDF; the response shape below was re-confirmed on `0.4.0` against a live organization, and matches the raw REST response byte for byte. Run `docutray identify --help` to confirm flag spellings.
-SDK snippets are verified against the installed `docutray` Node SDK **0.1.5** and Python SDK **0.2.1** — the packages were installed and every documented call path probed.
+Checked with CLI 0.9.0, Node SDK 0.5.0 and Python SDK 0.6.0: this repository's tests run the examples against a simulated API. Run `docutray identify --help` to see your version's flags.
 
-## Critical: `--types` is required in practice
+## Choose the candidates
 
-The CLI's `--help` lists `--types` as optional, but the API rejects requests without a candidate list:
+- **CLI without `--types`** (0.6.0+): considers the document types of your organization, and none of the public ones. CLI 0.9.0 and earlier also send the drafts, so the request fails with 403 if there is one: pass [the published codes](types.md#build-a-candidate-list-for-identify). Later versions leave the drafts out.
+- **CLI with `--types a,b`**: considers only those codes. Use it to include public types, and to get a better answer when you already know the plausible ones.
+- **SDKs and REST**: the candidate list is required, with at least one code. The API answers `400` without it.
 
-```bash
-$ docutray identify document.pdf
-{
-  "error": "Validation error",
-  "status": 400
-}
-```
-
-Always pass a non-empty `--types <comma-separated codes>` list. Narrow it to the plausible candidates for your document; **don't blanket-pass every code from `types list`** because some types in the listing aren't usable by your org and will return:
+Don't pass every code from `types list`. If a code does not exist, is a draft or your organization cannot use it, the whole request fails and names it:
 
 ```json
 {
-  "error": "You do not have permission to use the following document types: cenco_etiquetas_producto, …",
+  "error": "You do not have permission to use the following document types: other_org_type",
   "status": 403
 }
 ```
 
 ## CLI usage
 
-```bash
-docutray identify SOURCE --types <code1>,<code2>[,…] [other flags]
+```text
+docutray identify SOURCE [--types <code1>,<code2>[,…]] [other flags]
 ```
 
 `SOURCE` is a local file path **or** a public URL.
 
 ### Flags (complete set)
 
-| Flag | Effective requirement | Description |
+| Flag | Required | Description |
 |---|---|---|
-| `--types=<csv>` | required (API rejects without it) | Comma-separated list of document type codes to identify against, e.g. `--types invoice,receipt,contract` |
-| `--async` | optional | Use async polling; status updates emitted to stderr |
-| `--json` | optional | Force JSON output (default when stdout is piped) |
+| `--types=<csv>` | no (default: the types of your organization) | Comma-separated list of document type codes to identify against, e.g. `--types invoice,receipt,contract` |
+| `--async` | no | Use async polling; status updates emitted to stderr |
+| `--json` | no | Force JSON output (default when stdout is piped) |
 
 There is **no** `--output` flag and **no** `-t/--type` (singular). `--types` (plural) is for restricting the candidate set, not for selecting a single type.
 
@@ -48,17 +41,20 @@ There is **no** `--output` flag and **no** `-t/--type` (singular). `--types` (pl
 
 Strategies, ranked by likelihood of working:
 
-1. **Use file-name / context hints.** If the file is `aws-invoice-2024.pdf`, candidates are `invoice`, `electronic-invoice`, `factura`, `factura_internacional`. Pass those.
-2. **Look up codes from the listing.** `docutray types list --json | jq -r '.data[].codeType'` returns every code in your org's view (note the field is `codeType`, not `code`). Pick the ones plausible for the document.
+1. **Use file-name / context hints.** If the file is `aws-invoice-2024.pdf`, candidates are `invoice`, `electronic_invoice`, `factura`, `factura_internacional`. Pass those.
+2. **Look up codes from the listing.** `docutray types list --limit 100 | jq -r '.data[].codeType'` returns the codes of the first page (note the field is `codeType`, not `code`). Pick the ones plausible for the document.
 3. **Try, drop, retry.** If `403 You do not have permission to use the following document types: <code1>, <code2>` comes back, drop those codes and retry with the rest.
 
 ### Examples
 
 ```bash
-# Local file with explicit candidates
+# The document types of your organization
+docutray identify document.pdf
+
+# Only these candidates, public types included
 docutray identify document.pdf --types invoice,receipt,contract
 
-# From a URL (also requires --types)
+# From a URL
 docutray identify https://example.com/doc.pdf --types invoice,factura_internacional
 
 # Force JSON
@@ -69,8 +65,6 @@ docutray identify document.pdf --types invoice,receipt --async
 ```
 
 ### Response shape
-
-Verified against `docutray identify example-invoice-aws.pdf --types invoice,factura_internacional`:
 
 ```json
 {
@@ -113,7 +107,7 @@ from docutray import Client
 client = Client()
 result = client.identify.run(
     file=Path("document.pdf"),
-    document_type_code_options=["invoice", "receipt", "contract"],   # required in practice
+    document_type_code_options=["invoice", "receipt", "contract"],  # required
 )
 # IdentificationResult — no `.data` wrapper
 print(result.document_type.code, result.document_type.name, result.document_type.confidence)
@@ -134,8 +128,8 @@ const r = await client.identify.run({
   file: readFileSync("document.pdf"),
   documentTypeCodeOptions: ["invoice", "receipt", "contract"],   // required in practice
 });
-console.log(r.documentType.code, r.documentType.name, r.documentType.confidence);
-for (const alt of r.alternatives) {
+console.log(r.document_type.code, r.document_type.name, r.document_type.confidence);
+for (const alt of r.alternatives ?? []) {
   console.log(alt.code, alt.name, alt.confidence);
 }
 ```
@@ -154,7 +148,7 @@ curl -X POST \
   https://app.docutray.com/api/identify
 ```
 
-> Verified against the live API. The file part is **`image`** (a part named `file` is rejected with `Image file is required`), and the candidate list is **`document_type_code_options`** as a JSON-encoded array — `types` is the CLI flag spelling, not the wire field. The response has no `data` envelope; see the shape above.
+> The file part is **`image`**, also for PDFs, and the candidate list is **`document_type_code_options`**: a JSON-encoded array in a form, a plain array in JSON. `types` is only the name of the CLI flag. The response has no `data` envelope; see the shape above.
 
 URL reference:
 
@@ -162,47 +156,39 @@ URL reference:
 curl -X POST \
   -H "Authorization: Bearer $DOCUTRAY_API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"url":"https://example.com/doc.pdf","types":["invoice","receipt","contract"]}' \
+  -d '{"image_url":"https://example.com/doc.pdf","document_type_code_options":["invoice","receipt","contract"]}' \
   https://app.docutray.com/api/identify
 ```
 
-The `types` field is required. Omitting it returns HTTP 400 with `{"error":"Validation error","status":400}`.
+For long documents, `POST /api/identify-async` takes the same fields and returns an `id`. Read it with `GET /api/identify-async/status/{id}` until `status` is `SUCCESS` or `ERROR`.
 
 ## Identify → convert chain
 
 ```bash
-TYPE=$(docutray identify document.pdf --types invoice,receipt,factura_internacional --json \
-  | jq -r '.document_type.code')
+TYPE=$(docutray identify document.pdf --types invoice,receipt,factura_internacional | jq -re '.document_type.code') || exit 1
 docutray convert document.pdf -t "$TYPE" > result.json
 ```
 
 In practice, gate the chain on confidence:
 
 ```bash
-JSON=$(docutray identify document.pdf --types invoice,receipt,factura_internacional --json)
-TYPE=$(echo "$JSON" | jq -r '.document_type.code')
-SCORE=$(echo "$JSON" | jq -r '.document_type.confidence')
+result=$(docutray identify document.pdf --types invoice,receipt,factura_internacional) || exit 1
+TYPE=$(jq -r '.document_type.code' <<< "$result")
 
-if (( $(echo "$SCORE >= 0.9" | bc -l) )); then
+if jq -e '.document_type.confidence >= 0.9' <<< "$result" > /dev/null; then
   docutray convert document.pdf -t "$TYPE" > result.json
 else
-  echo "Low confidence ($SCORE) for $TYPE — review needed" >&2
+  echo "Low confidence for $TYPE: review needed" >&2
   exit 1
 fi
 ```
 
-If the candidate list is dynamic (e.g. derived from the org's published types):
+To build the candidate list from the published types, see [Build a candidate list](types.md#build-a-candidate-list-for-identify).
 
-```bash
-# Pull plausible codes (here, every public published type — you may want to narrow further)
-CODES=$(docutray types list --limit 50 --json \
-  | jq -r '.data[] | select(.isPublic == true and .status == "PUBLISHED") | .codeType' \
-  | paste -sd, -)
+## Timeouts
 
-docutray identify document.pdf --types "$CODES" --json
-# May still 403 on a few specific codes — drop them and retry if needed.
-```
+`identify` waits for one request, and `identify --async` polls for up to 5 minutes. A timeout does not cancel the work or avoid its cost: see [Timeouts, retries and billing](convert.md#timeouts-retries-and-billing).
 
 ## Supported file formats
 
-JPEG, PNG, GIF, BMP, WebP, PDF — max 100MB per file.
+JPEG, PNG, GIF, BMP, WebP, TIFF, PDF — max 100MB per file.

@@ -21,7 +21,7 @@ Pick candidates like for identify: only the types you expect. Fewer candidates m
 
 ## CLI
 
-```bash
+```text
 docutray split SOURCE --types <code1>,<code2>[,…] [flags]
 docutray split status SPLIT-ID
 ```
@@ -45,7 +45,7 @@ With `--extract` or `--output-dir`, a URL source is downloaded first and split a
 docutray split bundle.pdf -t factura,boleta --json | jq '.segments[] | {index, code: .document_type.code, pages}'
 
 # Data of every document in the bundle (exit code 1 if any segment failed)
-docutray split bundle.pdf -t factura,boleta --extract --json > bundle.json; status=$?
+docutray split bundle.pdf -t factura,boleta --extract --json > bundle.json && status=0 || status=$?
 jq '.segments[] | select(.conversion.status == "SUCCESS") | {index, code: .document_type.code, data: .conversion.data}' bundle.json
 # Failed segments: an error, or a conversion that did not end SUCCESS
 jq '.segments[] | select(.error or (.conversion and .conversion.status != "SUCCESS")) | {index, error, conversion}' bundle.json
