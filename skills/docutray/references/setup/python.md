@@ -1,6 +1,6 @@
 # Python SDK Setup — Detailed Reference
 
-Verified against the `docutray` Python SDK **0.2.1**, installed from PyPI. Snippets are verified by **installing the package and probing the documented call paths**, not by reading the SDK source or its README (the README is known to disagree with the source on `steps.runAsync`).
+Checked with CLI 0.9.0, Node SDK 0.5.0 and Python SDK 0.6.0: this repository's tests run the examples against a simulated API.
 
 ## Installation
 
@@ -31,14 +31,14 @@ from docutray import Client
 client = Client()
 
 # Explicit API key
-client = Client(api_key="dt_live_your_key_here")
+client = Client(api_key="<your-api-key>")
 
 # Custom base URL (staging)
 client = Client(base_url="https://staging.docutray.com")
 
 # Combined options
 client = Client(
-    api_key="dt_live_your_key_here",
+    api_key="<your-api-key>",
     base_url="https://staging.docutray.com",
 )
 ```
@@ -46,6 +46,9 @@ client = Client(
 ### Async Client
 
 ```python
+import asyncio
+from pathlib import Path
+
 from docutray import AsyncClient
 
 async def main():
@@ -58,6 +61,8 @@ async def main():
         document_type_code="invoice",
     )
     print(result.data)
+
+asyncio.run(main())
 ```
 
 ## Authentication Priority
@@ -67,7 +72,7 @@ The SDK resolves the API key in this order:
 1. `api_key` parameter passed to `Client()`
 2. `DOCUTRAY_API_KEY` environment variable
 
-If neither is set, the client raises `AuthenticationError` on the first API call.
+If neither is set, `Client()` raises an error.
 
 ## Verification
 
@@ -94,7 +99,8 @@ from pathlib import Path
 from docutray import (
     Client,
     AuthenticationError,
-    NotFoundError,
+    APITimeoutError,
+    PermissionDeniedError,
     RateLimitError,
     APIError,
 )
@@ -106,14 +112,17 @@ try:
 except AuthenticationError:
     # 401 — invalid or missing API key
     print("Check your DOCUTRAY_API_KEY")
-except NotFoundError:
-    # 404 — document type not found
-    print("Document type does not exist")
+except PermissionDeniedError:
+    # 403 — the document type does not exist or your organization cannot use it
+    print("Check the document type code")
+except APITimeoutError:
+    # Do not send the document again: the server may still be processing it
+    print("Timed out. Use run_async() for long documents")
 except RateLimitError as e:
     # 429 — too many requests
     print(f"Rate limited. Retry after {e.retry_after}s")
 except APIError as e:
-    # Other API errors (500, etc.)
+    # Other API errors: 402 (monthly quota used up), 422, 500…
     print(f"API error {e.status_code}: {e.message}")
 ```
 
@@ -135,17 +144,19 @@ Provide exactly one source: `file`, `url`, or `file_base64`. Optional: `content_
 
 ### Convert Asynchronously
 
-`run_async()` returns immediately with a status object carrying a `wait()` method that polls to completion:
+The best option for documents of many pages. `run_async()` returns at once with an ID and a `wait()` method (`await status.wait_async()` with `AsyncClient`), which polls for up to 300 seconds by default. A timeout does not cancel the conversion or avoid its cost: resume with the ID, do not send the document again. See [Timeouts, retries and billing](../platform/convert.md#timeouts-retries-and-billing).
 
 ```python
 status = client.convert.run_async(
     url="https://example.com/invoice.pdf",
     document_type_code="invoice",
 )
-result = status.wait(on_status=lambda s: print(s.status))
+result = status.wait(on_status=lambda s: print(s.status), timeout=900)  # seconds
+if result.status == "ERROR":
+    raise RuntimeError(result.error)
 print(result.data)
 
-# Or poll manually
+# Read the status once, for example after a timeout
 current = client.convert.get_status(status.conversion_id)
 ```
 
@@ -165,31 +176,37 @@ for t in client.document_types.list().auto_paging_iter():
 ### Get a Specific Document Type
 
 ```python
-# get() takes the internal id, not the code_type — look it up via list()
-doc_type = client.document_types.get(doc_type_id)
+# get() takes the internal id; get_by_code() takes the code and resolves it for you
+doc_type = client.document_types.get_by_code("factura")
 print(doc_type.jsonSchema)
 ```
 
 `document_types` also exposes `create(...)`, `update(...)`, and `validate(type_id, data, *, dsl_rules=..., reference_date=...)` (`reference_date` needs 0.5.0+, see [Validation rules](../advanced/validation-rules.md)). There is **no** `export()` method — use the CLI's `docutray types export` for that.
 
-A document type also carries `conversionSpec` — the JSON → CSV/Excel column mapping used by tray export.
+### Read or Write the Export Spec
 
-> **The Python SDK cannot write it (as of `docutray` 0.2.1).** `document_types.create()` and `.update()` take explicit keyword arguments only — no `conversion_spec` parameter and no `**kwargs` — so passing one raises `TypeError: unexpected keyword argument`. **Reading** works incidentally, because the `DocumentType` model allows extra fields:
->
-> ```python
-> doc_type = client.document_types.get(doc_type_id)
-> spec = doc_type.model_extra.get("conversionSpec")   # API casing, not snake_case
-> ```
->
-> To set or clear a spec from a Python project, shell out to `docutray types create/update --conversion-spec` or call the REST endpoint directly. See `../advanced/conversion-spec.md`.
+`conversionSpec` is the JSON → CSV/Excel column mapping used by tray export. `create()` and `update()` take it as `conversion_spec`. In an update, omit it to leave it unchanged or pass `None` to clear it:
+
+```python
+doc_type = client.document_types.get_by_code("acme_invoice")
+print(doc_type.conversionSpec)
+
+client.document_types.update(
+    doc_type.id,
+    conversion_spec={"columns": [{"header": "Total", "jsonPath": "$.total"}]},
+)
+```
+
+See `../advanced/conversion-spec.md`.
 
 ## Environment Variables
 
 | Variable | Description |
 |----------|-------------|
-| `DOCUTRAY_API_KEY` | API key (starts with `dt_live_`) |
-| `DOCUTRAY_BASE_URL` | Override base URL (default: `https://app.docutray.com`) |
+| `DOCUTRAY_API_KEY` | API key |
+
+Only the CLI reads `DOCUTRAY_BASE_URL`. In the SDK, pass `Client(base_url="…")` (default: `https://app.docutray.com`).
 
 ## Supported File Formats
 
-JPEG, PNG, GIF, BMP, WebP, PDF — max 100MB per file.
+JPEG, PNG, GIF, BMP, WebP, TIFF, PDF — max 100MB per file.

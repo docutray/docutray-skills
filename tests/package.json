@@ -1,0 +1,20 @@
+{
+  "name": "docutray-skills-tests",
+  "private": true,
+  "description": "Runs the examples of the skill with the published CLI and SDKs",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@docutray/cli": "0.9.0",
+    "@types/node": "22.20.8",
+    "docutray": "0.5.0",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "5.4.624",
+    "typescript": "5.9.3"
+  }
+}

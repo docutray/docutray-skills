@@ -31,7 +31,7 @@ This installs the skill for AI coding agents like Cursor, Windsurf, Codex, and [
 
 | Skill | Description |
 |-------|-------------|
-| `docutray` | One unified skill: install/auth, convert, identify, types (list/get/export), steps, and custom document type creation. CLI is the canonical example; Python/Node/REST equivalents and depth content live in `references/{setup,platform,advanced}/`. |
+| `docutray` | One unified skill: install/auth, convert, identify, split, types (list/get/export/create/update), validation rules, steps, and custom document type creation. CLI is the canonical example; Python/Node/REST equivalents and depth content live in `references/{setup,platform,advanced}/`. |
 
 ## What is DocuTray?
 
@@ -41,7 +41,9 @@ Key commands:
 
 - `docutray convert` — Extract structured data from a document
 - `docutray identify` — Detect document type automatically
-- `docutray types list/get/export` — Manage extraction schemas
+- `docutray split` — Separate a file that holds several documents
+- `docutray types list/get/export/create/update` — Manage extraction schemas
+- `docutray types rules get/set/test` — Manage validation rules
 - `docutray steps run/status` — Execute processing pipelines
 
 Learn more at [docutray.com](https://docutray.com) · [CLI docs](https://docs.docutray.com/docs/cli)
@@ -49,6 +51,15 @@ Learn more at [docutray.com](https://docutray.com) · [CLI docs](https://docs.do
 ## Development
 
 This repository uses [OpenSpec](https://github.com/openspec-dev/openspec) for change management and follows the [Agent Skills specification](https://agentskills.io).
+
+The tests run the examples of the skill against a simulated API. They need Node 22 or later, Python 3.10 or later, `jq` and `curl`:
+
+```bash
+cd tests
+npm ci
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+npm test
+```
 
 ## License
 

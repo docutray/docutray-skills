@@ -2,8 +2,7 @@
 
 Manage document types (extraction schemas) — the templates DocuTray uses when converting documents. This file covers read-only operations (`list`, `get`, `export`); rule operations are in [Validation rules](../advanced/validation-rules.md); for `create` / `update`, see `references/advanced/custom-types-workflow.md`.
 
-Baseline listing verified on CLI 0.3.2; current rules and type fields checked against `@docutray/cli/0.6.0` source. Run `docutray types <subcommand> --help` to confirm.
-SDK snippets are verified against the installed `docutray` Node SDK **0.1.5** and Python SDK **0.2.1** — the packages were installed and every documented call path probed.
+Checked with CLI 0.9.0, Node SDK 0.5.0 and Python SDK 0.6.0: this repository's tests run the examples against a simulated API. Run `docutray types <subcommand> --help` to see your version's flags.
 
 ## Subcommands
 
@@ -25,11 +24,11 @@ Common type fields (returned by all three commands):
 | Field | Type | Notes |
 |---|---|---|
 | `id` | string (cuid) | Internal database id (e.g. `cmditbp6h000zrq01jl0whzcr`) |
-| `codeType` | string | Stable identifier used by `--types` on `identify` and `-t/--type` on `convert` (e.g. `factura`, `electronic-invoice`). **Note: the field name is `codeType`, not `code`.** |
+| `codeType` | string | Stable identifier used by `--types` on `identify` and `-t/--type` on `convert` (e.g. `factura`, `electronic_invoice`). Lowercase letters, digits and underscores only. **Note: the field name is `codeType`, not `code`.** |
 | `name` | string | Human-readable name |
 | `description` | string | One-sentence description |
 | `isPublic` | boolean | `true` when the type is part of DocuTray's shared catalog; `false` when scoped to your org |
-| `isDraft` | boolean | `true` while the type is in draft (not usable for conversion) |
+| `isDraft` | boolean | `true` while the type is in draft: it cannot be used to convert |
 | `status` | string | `"PUBLISHED"` or `"DRAFT"` |
 | `createdAt` | string (ISO 8601) | UTC timestamp |
 | `updatedAt` | string (ISO 8601) | UTC timestamp |
@@ -53,7 +52,7 @@ Common type fields (returned by all three commands):
 
 ## List
 
-```bash
+```text
 $ docutray types list --help
 USAGE
   $ docutray types:list [--json] [--limit <value>] [--page <value>] [--search <value>]
@@ -62,7 +61,7 @@ USAGE
 | Flag | Default | Description |
 |---|---|---|
 | `--json` | when piped | Force JSON output |
-| `--limit=<n>` | 20 | Results per page |
+| `--limit=<n>` | 20 | Results per page, 100 at most |
 | `--page=<n>` | 1 | Page number |
 | `--search=<term>` | — | Case-insensitive substring filter on type name |
 
@@ -74,10 +73,11 @@ docutray types list --search invoice
 docutray types list --limit 50 --page 2
 
 # Extract codes for use with `identify --types` or `convert -t`
-docutray types list --json | jq -r '.data[].codeType'
+# (one page: check .pagination.total if you may have more than 100)
+docutray types list --limit 100 | jq -r '.data[].codeType'
 
 # Filter to published, public types only
-docutray types list --json \
+docutray types list --limit 100 \
   | jq -r '.data[] | select(.isPublic and .status == "PUBLISHED") | .codeType'
 ```
 
@@ -123,7 +123,7 @@ The list includes user-created, organization, and public document types. `pagina
 
 ## Get
 
-```bash
+```text
 $ docutray types get --help
 USAGE
   $ docutray types:get CODE [--json]
@@ -210,7 +210,7 @@ docutray types get factura --json | jq .conversionSpec
 
 ## Export
 
-```bash
+```text
 $ docutray types export --help
 USAGE
   $ docutray types:export CODE [--force] [--json] [-o <value>]
@@ -258,11 +258,14 @@ for t in page.data:
 page = client.document_types.list(search="factura")
 
 # Get — takes the internal id, NOT the codeType, and returns the type directly
-doc_type = client.document_types.get(doc_type_id)
+doc_type = client.document_types.get(page.data[0].id)
+
+# Or by its code, which needs one or more extra requests
+doc_type = client.document_types.get_by_code("factura")
 print(doc_type.name, doc_type.status, doc_type.jsonSchema)
 ```
 
-The Python model keeps the API's camelCase field names (`codeType`, `isDraft`, `jsonSchema`) rather than converting to snake_case; only method and argument names are snake_case. `DocumentType` allows extra fields, so keys the SDK doesn't declare (such as `conversionSpec`) are reachable via `doc_type.model_extra`.
+The Python model keeps the API's camelCase field names (`codeType`, `isDraft`, `jsonSchema`) rather than converting to snake_case; only method and argument names are snake_case. `list()` returns one page: `list().auto_paging_iter()` walks all of them.
 
 ### Node
 
@@ -276,18 +279,22 @@ const page = await client.documentTypes.list();
 for (const t of page.data) console.log(`${t.codeType}: ${t.name}`);
 
 // Get — takes the internal id, NOT the codeType, and returns the type directly
-const docType = await client.documentTypes.get(docTypeId);
+const docType = await client.documentTypes.get(page.data[0]!.id);
 console.log(docType.name, docType.status, docType.jsonSchema);
 ```
 
-**Neither SDK has an `export()` method** — `list`, `get`, `create`, `update`, and `validate` are the whole surface. To produce an export payload, use the CLI (`docutray types export <code>`); `get` returns the same object.
+**Neither SDK has an `export()` method** — they have `list`, `get`, `create`, `update` and `validate`, and Python also `get_by_code`. To produce an export payload, use the CLI (`docutray types export <code>`); `get` returns the same object.
 
-**Resolving a code to an id.** The CLI accepts a `codeType` everywhere and resolves it internally; the SDKs do not. Look the id up first:
+**Resolving a code to an id.** The CLI accepts a `codeType` everywhere and resolves it internally. In Python use `get_by_code()`. In Node look the id up first:
 
 ```typescript
-const page = await client.documentTypes.list({ search: "factura" });
-const match = page.data.find((t) => t.codeType === "factura");
-const docType = await client.documentTypes.get(match.id);
+let match;
+for await (const type of (await client.documentTypes.list({ search: "factura" })).autoPagingIter()) {
+  if (type.codeType === "factura") match = type;
+}
+if (!match) throw new Error("Document type not found");
+const factura = await client.documentTypes.get(match.id);
+console.log(factura.jsonSchema);
 ```
 
 ## REST API equivalents
@@ -297,30 +304,30 @@ const docType = await client.documentTypes.get(match.id);
 curl -H "Authorization: Bearer $DOCUTRAY_API_KEY" \
   "https://app.docutray.com/api/document-types?limit=20&page=1"
 
-# Get
+# Get: it takes the internal `id`, not the code (a code answers 404)
+ID=$(curl -s -H "Authorization: Bearer $DOCUTRAY_API_KEY" \
+  "https://app.docutray.com/api/document-types?search=factura&limit=100" \
+  | jq -re '.data[] | select(.codeType == "factura") | .id')
 curl -H "Authorization: Bearer $DOCUTRAY_API_KEY" \
-  https://app.docutray.com/api/document-types/factura
-
-# Export (same shape as get today)
-curl -H "Authorization: Bearer $DOCUTRAY_API_KEY" \
-  https://app.docutray.com/api/document-types/factura/export \
-  -o factura-type.json
+  "https://app.docutray.com/api/document-types/$ID" | jq '.data.jsonSchema'
 ```
+
+There is no export endpoint: the `data` of the get is the full definition.
 
 ## Common patterns
 
 ### Build a candidate list for `identify`
 
 ```bash
-# All published, public types
-CODES=$(docutray types list --limit 50 --json \
-  | jq -r '.data[] | select(.isPublic and .status == "PUBLISHED") | .codeType' \
+# Published types of your organization, first page of 100
+CODES=$(docutray types list --limit 100 \
+  | jq -r '.data[] | select(.isPublic == false and .status == "PUBLISHED") | .codeType' \
   | paste -sd, -)
 
 docutray identify document.pdf --types "$CODES" --json
 ```
 
-Note: even after this filter, some `codeType` values may not be usable by your org and `identify` may return `403 You do not have permission to use the following document types: …`. Drop those from `$CODES` and retry.
+Fewer candidates give better answers, so narrow the list when you can, and add the public codes that are plausible. If `identify` answers `403 You do not have permission to use the following document types: …`, drop those codes and retry.
 
 ### Check whether a type exists before converting
 
@@ -336,8 +343,14 @@ fi
 
 ```bash
 mkdir -p schemas
-for CODE in $(docutray types list --limit 50 --json | jq -r '.data[].codeType'); do
-  docutray types export "$CODE" -o "schemas/${CODE}.json" --force
+page=1
+while true; do
+  result=$(docutray types list --limit 100 --page "$page") || exit 1
+  for code in $(jq -r '.data[].codeType' <<< "$result"); do
+    docutray types export "$code" -o "schemas/${code}.json" --force || exit 1
+  done
+  [ "$(jq '.pagination.total' <<< "$result")" -gt $((page * 100)) ] || break
+  page=$((page + 1))
 done
 ```
 

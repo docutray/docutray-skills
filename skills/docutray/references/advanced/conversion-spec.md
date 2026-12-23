@@ -4,7 +4,7 @@ A document type can carry a **conversion spec**: the mapping from the JSON that 
 
 The two are independent — a type can have a schema and no spec (it just doesn't export to a fixed sheet layout), and changing one does not change the other.
 
-Documented from the `@docutray/cli/0.4.0` help output and [docutray-cli#36](https://github.com/docutray/docutray-cli/pull/36) (SDK `docutray@0.1.5`), then **verified end-to-end against a live organization**: the export → create round-trip, the `update` clear, the `--schema` carry-over asymmetry, the explicit-flag precedence, and all five `Export spec` forms. Run `docutray types create --help` / `types update --help` to confirm flag spellings against your installed version, and treat a post-write `docutray types get` as the ground truth for whether a spec actually stored.
+Checked with CLI 0.9.0, Node SDK 0.5.0 and Python SDK 0.6.0: this repository's tests run the examples against a simulated API. After a write, `docutray types get` shows whether the spec was stored.
 
 ## The two shapes
 
@@ -146,7 +146,7 @@ Form 3 is what makes copying a mapping between types a one-liner:
 ```bash
 docutray types export factura -o factura.json
 docutray types create --name "Factura v2" --code factura_v2 \
-  --description "…" --schema nuevo-schema.json \
+  --description "New version of factura" --schema schema.json \
   --conversion-spec factura.json      # reuses factura's export mapping
 ```
 
@@ -162,10 +162,10 @@ Without the flag (and without a spec embedded in `--schema`, see below) the `con
 
 ```bash
 # Replace the stored spec
-docutray types update invoice --conversion-spec spec.json
+docutray types update acme_invoice --conversion-spec spec.json
 
 # Remove the stored spec entirely
-docutray types update invoice --no-conversion-spec
+docutray types update acme_invoice --no-conversion-spec
 ```
 
 `--conversion-spec` on `update` parses exactly as it does on `create` (inline, bare file, or full export payload). `--no-conversion-spec` sends `conversionSpec: null`, clearing whatever was stored.
@@ -215,11 +215,11 @@ When checking whether a spec stored, test for **not `(none)`** rather than match
 JSON output is unsummarized — `conversionSpec` travels verbatim, exactly as the API returned it, with no derived fields:
 
 ```bash
-docutray types get invoice --json | jq .conversionSpec
-docutray types export invoice | jq .conversionSpec
+docutray types get acme_invoice --json | jq .conversionSpec
+docutray types export acme_invoice | jq .conversionSpec
 
-# Count columns in a multi-sheet spec
-docutray types export invoice | jq '[.conversionSpec.sheets[].columns[]] | length'
+# Count the columns, whatever the shape
+docutray types export acme_invoice | jq '[.conversionSpec | (.sheets[]? , .) | .columns[]?] | length'
 ```
 
 `conversionSpec` is `null` when no spec is stored, and is **absent from `types list` responses** — only the single-type endpoints return it.
@@ -241,7 +241,7 @@ Don't try to pre-validate a spec against these rules in the skill's guidance —
 > **The field can be silently dropped.** Against a DocuTray API deployment that predates `conversionSpec` support on document types, the field is accepted and discarded — no error, no warning, and the CLI has no way to detect it. A create or update appears to succeed with the spec lost.
 >
 > **Always confirm after writing:**
-> ```bash
+> ```text
 > docutray types get <code>        # → "Export spec: 5 columns", not "(none)"
 > ```
 
@@ -258,7 +258,10 @@ const client = new DocuTray();
 
 // Note: documentTypes.get() takes the internal `id`, not the `codeType`.
 // The CLI resolves code → id for you; in the SDK, look it up via list().
-const docType = await client.documentTypes.get(docTypeId);
+const { data } = await client.documentTypes.list({ search: "acme_invoice" });
+const match = data.find((type) => type.codeType === "acme_invoice");
+if (!match) throw new Error("Document type not found");
+const docType = await client.documentTypes.get(match.id);
 
 if (isMultiSheetConversionSpec(docType.conversionSpec)) {
   console.log(docType.conversionSpec.sheets.map((sheet) => sheet.name));
@@ -271,7 +274,7 @@ Exported types: `ConversionSpec` (the union), `ConversionSpecColumn`, `Conversio
 
 ### Python
 
-The Python SDK follows the same field name on its document-type create/update params. Verify the exact casing (`conversion_spec` vs `conversionSpec`) against the installed SDK version before relying on it.
+`document_types.create()` and `.update()` take it as `conversion_spec`; the returned model has it as `conversionSpec`, the API's spelling. In an update, omit it to keep the stored spec or pass `None` to clear it. Example in [Python SDK setup](../setup/python.md#read-or-write-the-export-spec).
 
 ### REST
 

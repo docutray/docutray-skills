@@ -19,7 +19,7 @@ metadata:
 
 # DocuTray
 
-DocuTray is an AI-powered document processing platform. The CLI (`@docutray/cli`) and SDKs convert documents (PDF, JPEG, PNG, GIF, BMP, WebP) into structured JSON using extraction schemas called **document types**.
+DocuTray is an AI-powered document processing platform. The CLI (`@docutray/cli`) and SDKs convert documents (PDF, JPEG, PNG, GIF, BMP, WebP, TIFF) into structured JSON using extraction schemas called **document types**.
 
 ## When to use this skill
 
@@ -60,9 +60,9 @@ For agents working without a project context, default to the **CLI** path.
 
 ### 1.2 Get an API key
 
-1. Open **app.docutray.com** → **Account** → **API Keys**.
-2. Click **Create API Key**.
-3. Copy the key (starts with `dt_live_`). It is shown only once.
+1. Open **app.docutray.com → Settings → Organization → API Keys**.
+2. Click **New API Key**, enter a name and click **Create API Key**.
+3. Copy the key. It is shown only once. Its prefix is not fixed: some keys have none, so do not reject a key by its look.
 
 Never hardcode keys. Use `DOCUTRAY_API_KEY`.
 
@@ -92,14 +92,14 @@ docutray login --oauth --base-url https://staging.docutray.com
 **When OAuth isn't possible** (CI, headless server, no browser) — fall back to the env var:
 
 ```bash
-export DOCUTRAY_API_KEY="dt_live_your_key_here"
+export DOCUTRAY_API_KEY="<your-api-key>"
 ```
 
 This works in any shell and overrides the config file. Other non-interactive forms when the user already has a key in hand:
 
 ```bash
-docutray login --api-key dt_live_your_key_here   # flag form
-docutray login dt_live_your_key_here             # positional form
+docutray login --api-key <your-api-key>   # flag form
+docutray login <your-api-key>             # positional form
 ```
 
 **Bare `docutray login` is interactive** — it requires a TTY and errors with `Non-interactive mode requires --api-key flag or api-key argument` inside an agent shell. Only useful when the user runs it themselves (e.g. `! docutray login` in Claude Code).
@@ -112,7 +112,7 @@ Credentials live at `~/.config/docutray/config.json`. The env var takes preceden
 docutray status
 ```
 
-Successful output shows `authenticated: true`, the masked API key, the credential source (env var or config file), and the active base URL. If a user authenticated in another terminal, run `docutray status` to confirm.
+It shows `authenticated: true`, the masked API key, its source (`environment` or `config`) and the base URL. It does not call the API: a revoked key also shows `true`. To check the key, run `docutray types list --limit 1`.
 
 > **SDK and REST setup details:** see `references/setup/{python,node,rest}.md`. **Troubleshooting:** see `references/setup/troubleshooting.md`.
 
@@ -122,22 +122,19 @@ Convert a document to structured JSON using a document type code.
 
 ```bash
 # Synchronous (default) — output goes to stdout as JSON
-docutray convert invoice.pdf --type electronic-invoice
+docutray convert invoice.pdf --type electronic_invoice
 
 # Save to a file via shell redirection
-docutray convert invoice.pdf -t electronic-invoice > result.json
+docutray convert invoice.pdf -t electronic_invoice > result.json
 
 # A public URL is also accepted as the source
-docutray convert https://example.com/doc.pdf -t electronic-invoice
+docutray convert https://example.com/doc.pdf -t electronic_invoice
 
-# Async with status updates on stderr (useful for large docs)
-docutray convert large-doc.pdf -t electronic-invoice --async --timeout 600
-
-# Webhook notification on completion
-docutray convert receipt.jpg -t receipt --webhook-url https://example.com/hook
+# Long documents: polls with status updates on stderr, and can be resumed
+docutray convert large-doc.pdf -t electronic_invoice --async --timeout 900
 
 # Attach metadata
-docutray convert invoice.pdf -t electronic-invoice \
+docutray convert invoice.pdf -t electronic_invoice \
   --metadata '{"ref":"order-123"}'
 ```
 
@@ -146,11 +143,16 @@ docutray convert invoice.pdf -t electronic-invoice \
 | Flag | Required | Description |
 |---|---|---|
 | `-t`, `--type=<code>` | yes | Document type code (run `docutray types list` to see available codes) |
-| `--async` | no | Use async polling; status updates are emitted to stderr |
+| `--async` | no | Start, then poll until it ends. Also needed for types in `multi_prompt` mode (`400` without it) |
 | `--json` | no | Force JSON output (default when piped) |
 | `--metadata=<json>` | no | Attach JSON metadata to the conversion |
 | `--timeout=<seconds>` | no | Polling timeout for async (default 300) |
-| `--webhook-url=<url>` | no | POST a notification when conversion completes |
+
+**Before you automate it:**
+
+- **Never resend a document after a timeout.** The work goes on and is billed; sending it again can be billed again. With `--async`, resume with `docutray convert status <conversion-id>`: the error names the ID. Without `--async` there is no ID.
+- Exit codes: `0` success, `1` failure (also when the document ends in `ERROR`), `2` unknown flag, with plain text on stderr. **CLI 0.9.0 and earlier exit `0` when `--async` or `steps run` ends in `ERROR`**: check `.status` too.
+- `--webhook-url` has no effect: webhooks are configured per organization in the dashboard.
 
 **Response shape** — top-level `data` whose keys come from the active document-type schema. Example values are illustrative and depend on the schema (DocuTray's default org schemas often use Spanish keys):
 
@@ -176,28 +178,28 @@ docutray convert status conv_abc123 --json
 
 Requires `@docutray/cli >= 0.6.0` for `convert status` and validation display.
 
-> **Depth:** `references/platform/convert.md` — async patterns, SDK/REST equivalents, batch processing, error recovery.
+> **Depth:** `references/platform/convert.md` — exit codes, timeouts, retries and billing, SDK/REST equivalents, batch processing.
 
 ## 3. Identify
 
 Detect the best-matching document type for a file or URL among a candidate set you provide. Returns the top match plus alternatives ranked by confidence.
 
-**`--types` is required in practice.** Calling `docutray identify <file>` without it returns `{"error":"Validation error","status":400}` (the CLI `--help` lists `--types` as optional, but the API rejects requests without it). Pass a non-empty comma-separated list of document type codes — narrow it to the plausible candidates for your document.
+Without `--types`, the CLI (0.6.0+) considers the document types of your organization, and none of the public ones. Pass `--types` to include public types or to narrow the candidates. **CLI 0.9.0 and earlier also send the drafts, and one draft makes the whole request fail with 403**: then pass [the published codes](references/platform/types.md#build-a-candidate-list-for-identify). The SDKs and REST always need the list.
 
 ```bash
-# Always pass --types with candidate codes
+# Among the types of your organization
+docutray identify document.pdf
+
+# Among these candidates, public types included
 docutray identify document.pdf --types invoice,receipt,contract
 
-# URL source (also requires --types)
-docutray identify https://example.com/doc.pdf --types invoice,factura_internacional
-
-# Async with status polling
-docutray identify document.pdf --types invoice,receipt --async
+# URL source, with status polling
+docutray identify https://example.com/doc.pdf --types invoice,factura_internacional --async
 ```
 
 **Flags**: `--async`, `--json`, `--types <comma-separated codes>`. There is no `--output` flag, no `-t/--type` (singular).
 
-**Picking candidate codes.** Use file-name / context hints first; if you need to look up codes, run `docutray types list --json | jq -r '.data[].codeType'` and choose plausible ones. Don't pass every available code — some types in the list may not be usable by your org and will return `403 You do not have permission to use the following document types: …`.
+**Picking candidate codes.** Use file-name / context hints first; if you need to look up codes, run `docutray types list --limit 100 | jq -r '.data[].codeType'` (one page) and choose plausible ones. A code that does not exist or your org cannot use fails the whole request with `403 You do not have permission to use the following document types: …`.
 
 **Response shape** (no `data` wrapper; `document_type` is an object):
 
@@ -240,7 +242,7 @@ docutray split photo.jpg -t boleta --output-dir crops
 
 # Start now, read later
 docutray split bundle.pdf -t factura --no-wait
-docutray split status <split_id>
+docutray split status split_abc123
 ```
 
 **Flags:** `-t/--types` (required), `--extract`, `--output-dir`, `--metadata` (flat values with a local file, or a URL with `--extract`/`--output-dir`), `--timeout` (default 1800 s), `--no-wait`, `--json`. A `FAILED` split exits 1. With `--extract`, a segment that fails gets an `error` (or, after a conversion timeout, its `conversion_id` to read with `docutray convert status`), the others go on, all segments are still printed with the `split_id`, and the exit code is 1; a conversion can end `ERROR` (`.conversion.status`). `split status` exits 0 in any state: read `.status`.
@@ -271,8 +273,7 @@ docutray types get factura --json | jq .jsonSchema   # extract just the schema
 
 # Export a type definition (full shape including jsonSchema)
 docutray types export factura                 # to stdout
-docutray types export factura -o factura.json # to file
-docutray types export factura --force -o factura.json
+docutray types export factura -o factura.json # to file (--force to overwrite)
 ```
 
 **Subcommands**: `list`, `get`, `export`, `create`, `update`, `rules get/set/test`. (No `view` or `delete` subcommand exists — use `get` for inspection; type lifecycle is managed via `--draft` / `--publish` on `update`, or via the dashboard.)
@@ -301,18 +302,18 @@ docutray steps run extract-fields https://example.com/doc.pdf
 # Async — return immediately with execution status
 docutray steps run extract-fields invoice.pdf --no-wait
 
-# Attach metadata or a webhook
-docutray steps run extract-fields invoice.pdf \
-  --metadata '{"ref":"order-123"}' \
-  --webhook-url https://example.com/hook
+# Attach metadata
+docutray steps run extract-fields invoice.pdf --metadata '{"ref":"order-123"}'
 
 # Check the status of an async execution
 docutray steps status exec_abc123
 ```
 
-**`steps run` flags:** `--no-wait`, `--json`, `--metadata`, `--webhook-url`. **`steps status` flag:** `--json`.
+`--no-wait` prints the execution ID as **`.id`**. In `steps status`, `.status` and `.data` are at the root; states are `ENQUEUED`, `PROCESSING`, `SUCCESS` and `ERROR`, and the reason of an `ERROR` is in `.error.message`. `steps run` waits up to 5 minutes: after a timeout read the status, do not run the step again.
 
-> **Depth:** `references/platform/steps.md` — pipeline configuration, polling patterns, error recovery.
+**`steps run` flags:** `--no-wait`, `--json`, `--metadata`. **`steps status` flag:** `--json`.
+
+> **Depth:** `references/platform/steps.md` — polling loop, response shapes, SDK/REST equivalents, errors.
 
 ## 7. Custom Types (advanced)
 
@@ -323,17 +324,18 @@ When no existing type fits, design a new document type. The high-level flow:
 3. **Get and read an example first.** Always ask for an example document and read it with your own file/vision tool (Read/vision — most agents open PDFs and images directly) before generating a schema. Then **propose** the fields you detected and let the user adjust — don't make them enumerate fields blind. No sample? Warn the schema is tentative (validate against a real document later) and fall back to gathering fields by description; don't block.
 4. **Gather the rest progressively.** Don't dump every question at once: name/code → confirm detected fields → additional fields & tabular data → prompt hints → review → execute.
 5. **Create or update.** Use `docutray types create` (full flag set) or `docutray types update <code>`. Both accept `--schema` (file path or inline JSON), `--name`, `--description`, `--prompt-hints`, `--identify-hints`, `--conversion-mode {json|toon|multi_prompt}`, `--conversion-spec`, `--keep-ordering`, `--publish`/`--draft`. `create` additionally requires `--code`; `update` additionally accepts `--no-conversion-spec`.
-6. **Test.** Capture the real code from the create response — the API prefixes org-owned types (`--code invoice` in org *Acme* is stored as `acme_invoice`, and the bare code 404s). Run `docutray convert <sample> -t "$(… --json | jq -r .codeType)"` and iterate.
+6. **Test.** Codes only have lowercase letters, digits and underscores. The API adds your organization's prefix (`--code invoice` in org *Acme* is stored as `acme_invoice`, and the bare code is not found), so read the real code from the response. Publish the type first: a draft cannot be used to convert.
 
 ```bash
-docutray types create \
+CODE=$(docutray types create \
   --name "Custom Invoice" \
-  --code custom-invoice \
+  --code custom_invoice \
   --description "Acme Corp invoice format" \
   --schema schema.json \
   --prompt-hints "Dates DD/MM/YYYY; comma is decimal separator." \
   --identify-hints "Acme Corp logo top-left; PO numbers start with 'PO-'." \
-  --publish
+  --publish | jq -ers '.[0].codeType') || exit 1   # CLI 0.9.0 and earlier print two JSON documents: take the first
+docutray convert sample.pdf -t "$CODE"
 ```
 
 **Schema design — quick rules:**
@@ -358,9 +360,9 @@ Columns take `header` (required) plus optional `jsonPath`, `type` (`data` | `for
 docutray types create --name "Invoice" --code invoice --description "…" \
   --schema schema.json --conversion-spec spec.json
 
-docutray types update invoice --conversion-spec spec.json   # replace
-docutray types update invoice --no-conversion-spec          # clear (mutually exclusive with the above)
-docutray types get invoice                                  # → "Export spec: 5 columns" (≠ "(none)")
+docutray types update acme_invoice --conversion-spec spec.json   # replace
+docutray types update acme_invoice --no-conversion-spec          # clear (mutually exclusive with the above)
+docutray types get acme_invoice                                  # → "Export spec: 5 columns" (≠ "(none)")
 ```
 
 **The `--schema` asymmetry:** `create --schema <export payload>` carries the embedded `conversionSpec` over, so `types export` → `types create` round-trips the mapping with no extra flags. `update --schema <export payload>` deliberately does **not** — an update only touches the fields you name; use `--conversion-spec` to change it. An explicit `--conversion-spec` wins over an embedded one.
@@ -400,8 +402,8 @@ With MCP, use `get_document_type`, then `validate_document_data` with the propos
 
 ```bash
 # Pick plausible candidate types from context/filename, then identify
-TYPE=$(docutray identify document.pdf --types invoice,receipt,factura_internacional --json \
-  | jq -r '.document_type.code')
+TYPE=$(docutray identify document.pdf --types invoice,receipt,factura_internacional \
+  | jq -re '.document_type.code') || exit 1
 docutray convert document.pdf -t "$TYPE"
 ```
 
@@ -409,14 +411,14 @@ docutray convert document.pdf -t "$TYPE"
 
 ```bash
 for f in documents/*.pdf; do
-  docutray convert "$f" -t electronic-invoice > "${f%.pdf}.json"
+  docutray convert "$f" -t electronic_invoice --async > "${f%.pdf}.json" || echo "Failed: $f" >&2
 done
 ```
 
 ### Split a bundle, then extract every document
 
 ```bash
-docutray split bundle.pdf -t factura,boleta --extract --json > bundle.json; status=$?
+docutray split bundle.pdf -t factura,boleta --extract --json > bundle.json && status=0 || status=$?
 # Empty or segment-less bundle.json: the command failed before the result (stderr has the error)
 jq -e '.segments' bundle.json > /dev/null || echo "split failed (exit $status)"
 # Exit code 1 with segments: some failed (crop, start or conversion)
@@ -427,8 +429,8 @@ jq -r '.segments[] | select(.error or (.conversion and .conversion.status != "SU
 
 ```bash
 docutray types list --search invoice
-docutray types get electronic-invoice
-docutray convert invoice.pdf -t electronic-invoice
+docutray types get electronic_invoice
+docutray convert invoice.pdf -t electronic_invoice
 ```
 
 ## 9. Troubleshooting
@@ -436,20 +438,21 @@ docutray convert invoice.pdf -t electronic-invoice
 | Symptom | Cause | Fix |
 |---|---|---|
 | `command split not found` / `Command split not found` | CLI older than 0.7.0 | Upgrade: `npm i -g @docutray/cli@latest`, then `docutray split --help` |
-| `Non-interactive mode requires --api-key flag or api-key argument` | Bare `docutray login` invoked without a TTY (agent / CI) | Use `docutray login --oauth` (preferred), `docutray login --api-key dt_live_...`, the positional form, or set `DOCUTRAY_API_KEY` |
+| `Non-interactive mode requires --api-key flag or api-key argument` | Bare `docutray login` invoked without a TTY (agent / CI) | Use `docutray login --oauth` (preferred), `docutray login --api-key <your-api-key>`, the positional form, or set `DOCUTRAY_API_KEY` |
 | OAuth login hangs / never returns | User hasn't authorized in browser yet, or callback can't reach `localhost:9876` | Wait up to 180s (default `--timeout`); pass `--timeout <seconds>` to shorten; verify port 9876 is free; use `--no-browser` and surface the URL to the user manually |
 | OAuth logged into the wrong organization | The user has several DocuTray orgs and chose another one on the consent screen, or the CLI is older than 0.5.0 (it picked one on its own) | Re-run `docutray login --oauth` and pick the organization on the consent screen; upgrade first with `npm i -g @docutray/cli@latest` if `docutray --version` is below 0.5.0. Headless fallback: create an API key in that org's dashboard and run `docutray login --api-key <key>` |
 | `Error: Nonexistent flag: --output` (or `--format`) on `convert` | Flag does not exist | Use shell redirection `> result.json` |
-| `401 Unauthorized` | Missing or invalid key | Verify with `docutray status`; re-export `DOCUTRAY_API_KEY` |
-| `403 Forbidden` | Key lacks permissions | Issue a new key in the dashboard |
-| `404 Not Found` on convert/get | Document type code wrong |`docutray types list --search <term>` |
+| `401` | Missing, invalid or revoked key | `docutray status` shows which key is in use, and its source; log in again or re-export `DOCUTRAY_API_KEY` |
+| Timeout on `convert`, `identify`, `steps run` or `split` | The work goes on in the server, and is billed | Do not send the document again: read the status with the ID in the error. Use `--async` for long documents |
+| `402` | The monthly page quota is used up. It is not a rate limit | Check the plan, or wait for the quota to reset; retrying does not help |
+| `403 You do not have permission to use this document type` on `convert` | The code does not exist, is a draft or belongs to another organization | `docutray types list --search <term>` |
+| `400` on `convert` that mentions multi-prompt | The type needs the asynchronous route | Add `--async` |
 | `Document type "<code>" not found` right after creating it | The API prefixes org-owned types, so the code you passed to `--code` is not the stored `codeType` | Read `.codeType` from the `types create --json` response (or `types list --search`) and use that |
-| `415 Unsupported Format` | File type not supported | Convert to JPEG/PNG/PDF/etc. |
-| `413 File Too Large` | > 100MB | Split or compress |
-| `429 Rate Limited` | Throttled | Honor `Retry-After` |
-| `PROCESSING` stuck on a step | Pipeline failure | `docutray steps status <id>` for details |
-| `{"error":"Validation error","status":400}` from `docutray identify` | Bare `docutray identify <file>` requires `--types`. The CLI `--help` shows it as optional but the API rejects requests without it | Pass `--types <comma-separated codes>` with plausible candidates (e.g. `--types invoice,receipt`) |
-| `403 You do not have permission to use the following document types: …` from `identify` | Some codes returned by `types list` aren't usable by your org | Drop the offending codes from the `--types` list; try a smaller candidate set |
+| `415` | File type not supported | Convert to JPEG/PNG/PDF/etc. |
+| `413` | > 100 MB | Split or compress |
+| `429` | Throttled | Honor `Retry-After` |
+| `No document types found in your organization` from `identify` | Your organization has no types of its own, and public ones only count if you list them | Pass `--types <comma-separated codes>` |
+| `403 You do not have permission to use the following document types: …` from `identify` | A code of the list does not exist or your org cannot use it | Drop the offending codes from the `--types` list; try a smaller candidate set |
 | `400` from `split` mentioning `otro` | `otro` is always an implicit candidate | Remove `otro` from `--types` |
 | `422` from `split` | PDF over 100 pages, multi-page TIFF, or password-protected PDF | Split the PDF into ≤ 100-page parts; convert TIFFs to PDF; remove the user password |
 | Low identify confidence | No matching type among the candidates passed | Widen the `--types` list, or design a custom type (Section 7) |
@@ -464,7 +467,6 @@ docutray convert invoice.pdf -t electronic-invoice
 | Detail | Value |
 |---|---|
 | CLI package | `@docutray/cli` (0.6.0+ for rules and conversion validation, 0.7.0+ for `split`) |
-| API key prefix | `dt_live_` |
 | Production base URL | `https://app.docutray.com` |
 | Staging base URL | `https://staging.docutray.com` |
 | Auth env var | `DOCUTRAY_API_KEY` |
@@ -474,6 +476,6 @@ docutray convert invoice.pdf -t electronic-invoice
 | Supported formats | JPEG, PNG, GIF, BMP, WebP, TIFF, PDF (split: PDF ≤ 100 pages or a single-page image) |
 | Max file size | 100 MB |
 | Convert response | `{ "data": { ...schema-driven keys... }, "validation": outcome \| null \| {"status":"error"} }` |
-| Pipeline statuses | `ENQUEUED` → `PROCESSING` → `SUCCESS` \| `ERROR` (split: `SUCCESS` \| `FAILED`) |
+| Statuses | `ENQUEUED` → `PROCESSING` → `SUCCESS` \| `ERROR` (split: `SUCCESS` \| `FAILED`) |
 | Python min version | 3.10+ |
 | Node min version | 20+ |

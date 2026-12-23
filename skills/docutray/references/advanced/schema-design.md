@@ -11,8 +11,8 @@ DocuTray extraction schemas follow JSON Schema draft-07 conventions. The schema 
   "type": "object",
   "required": ["field1", "field2"],
   "properties": {
-    "field1": { ... },
-    "field2": { ... }
+    "field1": { "type": ["string", "null"] },
+    "field2": { "type": ["number", "null"] }
   }
 }
 ```

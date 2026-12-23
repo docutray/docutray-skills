@@ -4,3 +4,8 @@
 
 # OS
 .DS_Store
+
+# Tests
+tests/node_modules/
+tests/.venv/
+__pycache__/
